@@ -103,7 +103,6 @@ object PersistentCalendarNotifier {
                 todayJalali.day
             )
             val hijriMonth = ISLAMIC_MONTH_NAMES.getOrElse(hijri.month - 1) { "" }
-            val hijriShort = PersianCalendarHelper.toPersianDigits("${hijri.day} $hijriMonth")
             val hijriFull = PersianCalendarHelper.toPersianDigits("${hijri.day} $hijriMonth ${hijri.year}")
             val gregorianShort = "${todayGregorian.day} ${todayGregorian.monthName.take(3)}"
 
@@ -123,20 +122,17 @@ object PersistentCalendarNotifier {
                 now.get(Calendar.HOUR_OF_DAY),
                 now.get(Calendar.MINUTE)
             )
-            val nextPrayerText = PersianCalendarHelper.toPersianDigits(
-                "${nextPrayer.name} ${nextPrayer.time}"
-            )
+            val remainingText = formatRemainingText(nextPrayer.name, nextPrayer.remainingMinutes)
 
             val collapsedViews = RemoteViews(context.packageName, R.layout.notification_calendar_collapsed).apply {
                 setTextViewText(R.id.notif_jalali_date, jalaliTitle)
-                setTextViewText(R.id.notif_sub_info, "${city.nameFa}  •  $hijriShort  •  $gregorianShort")
-                setTextViewText(R.id.notif_next_prayer, nextPrayerText)
+                setTextViewText(R.id.notif_next_prayer, remainingText)
             }
 
             val expandedViews = RemoteViews(context.packageName, R.layout.notification_calendar_expanded).apply {
                 setTextViewText(R.id.notif_exp_jalali_date, jalaliTitle)
-                setTextViewText(R.id.notif_exp_sub_info, "${city.nameFa}  •  $hijriFull  •  $gregorianShort")
-                setTextViewText(R.id.notif_exp_next_prayer, nextPrayerText)
+                setTextViewText(R.id.notif_exp_sub_info, "$hijriFull  •  $gregorianShort")
+                setTextViewText(R.id.notif_exp_next_prayer, remainingText)
 
                 setTextViewText(R.id.notif_fajr, PersianCalendarHelper.toPersianDigits(prayerTimes.fajr))
                 setTextViewText(R.id.notif_sunrise, PersianCalendarHelper.toPersianDigits(prayerTimes.sunrise))
@@ -157,8 +153,9 @@ object PersistentCalendarNotifier {
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_calendar)
+                .setColor(0xFF0D9488.toInt())
                 .setContentTitle(jalaliTitle)
-                .setContentText("${city.nameFa} • $nextPrayerText")
+                .setContentText(remainingText)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
@@ -174,7 +171,7 @@ object PersistentCalendarNotifier {
                 .build()
 
             nm.notify(NOTIFICATION_ID, notification)
-            scheduleNextRefresh(context, prayerTimes, now)
+            scheduleNextRefresh(context, now)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to post persistent notification: ${e.message}", e)
         }
@@ -203,55 +200,33 @@ object PersistentCalendarNotifier {
         }
     }
 
+    private fun formatRemainingText(prayerName: String, remainingMinutes: Int): String {
+        val raw = when {
+            remainingMinutes <= 0 -> "هم‌اکنون $prayerName"
+            remainingMinutes < 60 -> "$remainingMinutes دقیقه تا $prayerName"
+            else -> {
+                val h = remainingMinutes / 60
+                val m = remainingMinutes % 60
+                if (m == 0) "$h ساعت تا $prayerName"
+                else "$h ساعت و $m دقیقه تا $prayerName"
+            }
+        }
+        return PersianCalendarHelper.toPersianDigits(raw)
+    }
+
     private fun scheduleNextRefresh(
         context: Context,
-        prayerTimes: com.example.prayer.PrayerTimes,
         now: Calendar
     ) {
         try {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val nowMs = now.timeInMillis
-
-            // Candidate refresh times: 1 minute after each prayer time today, plus midnight (00:00:05 tomorrow)
-            val candidates = mutableListOf<Long>()
-            val times = listOf(
-                prayerTimes.fajr,
-                prayerTimes.sunrise,
-                prayerTimes.dhuhr,
-                prayerTimes.sunset,
-                prayerTimes.maghrib
-            )
-            for (t in times) {
-                val parts = t.split(":")
-                if (parts.size == 2) {
-                    val h = parts[0].toIntOrNull() ?: continue
-                    val m = parts[1].toIntOrNull() ?: continue
-                    val cal = (now.clone() as Calendar).apply {
-                        set(Calendar.HOUR_OF_DAY, h)
-                        set(Calendar.MINUTE, m)
-                        set(Calendar.SECOND, 5)
-                        set(Calendar.MILLISECOND, 0)
-                        add(Calendar.MINUTE, 1)
-                    }
-                    if (cal.timeInMillis > nowMs + 5000L) {
-                        candidates.add(cal.timeInMillis)
-                    }
-                }
-            }
-
-            // Midnight tomorrow
-            val midnight = (now.clone() as Calendar).apply {
-                add(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 5)
+            val nextMinute = (now.clone() as Calendar).apply {
+                set(Calendar.SECOND, 2)
                 set(Calendar.MILLISECOND, 0)
+                add(Calendar.MINUTE, 1)
             }
-            candidates.add(midnight.timeInMillis)
-
-            val nextTrigger = candidates.minOrNull() ?: return
             val pi = refreshPendingIntent(context)
-            alarmManager.set(AlarmManager.RTC, nextTrigger, pi)
+            alarmManager.set(AlarmManager.RTC, nextMinute.timeInMillis, pi)
         } catch (_: Exception) {}
     }
 

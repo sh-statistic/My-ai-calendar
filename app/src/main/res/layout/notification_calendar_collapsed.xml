@@ -6,37 +6,20 @@
     android:gravity="center_vertical"
     android:layoutDirection="rtl"
     android:orientation="horizontal"
-    android:paddingTop="2dp"
-    android:paddingBottom="2dp">
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
 
-    <LinearLayout
+    <TextView
+        android:id="@+id/notif_jalali_date"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/notif_jalali_date"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="جمعه ۷ آذر ۱۴۰۵"
-            android:textColor="@color/notif_text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/notif_sub_info"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="تهران  •  ۱۶ جمادی‌الثانی  •  27 Nov"
-            android:textColor="@color/notif_text_secondary"
-            android:textSize="11sp" />
-    </LinearLayout>
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="جمعه ۶ آذر ۱۴۰۵"
+        android:textColor="@color/notif_text_primary"
+        android:textSize="14sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/notif_next_prayer"
@@ -44,12 +27,14 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:background="@drawable/notif_badge_bg"
+        android:ellipsize="end"
+        android:maxLines="1"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
         android:paddingTop="5dp"
         android:paddingBottom="5dp"
-        android:text="مغرب ۱۷:۱۲"
+        android:text="۴۵ دقیقه تا مغرب"
         android:textColor="@color/notif_accent"
-        android:textSize="12sp"
+        android:textSize="11.5sp"
         android:textStyle="bold" />
 </LinearLayout>
