@@ -6,10 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.example.MainActivity
 import com.example.calendar.PersianCalendarHelper
+import com.example.data.AppLogger
 import com.example.data.EventEntity
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 
 object EventAlarmScheduler {
 
@@ -61,7 +65,7 @@ object EventAlarmScheduler {
         return if (triggerMs <= nowMs) null else triggerMs
     }
 
-    fun scheduleEventAlarm(context: Context, event: EventEntity) {
+    fun scheduleEventAlarm(context: Context, event: EventEntity, logToAppLogger: Boolean = true) {
         try {
             val triggerMs = triggerTimeMillis(event) ?: return
 
@@ -77,14 +81,42 @@ object EventAlarmScheduler {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val pendingIntent = PendingIntent.getBroadcast(context, requestCode, intent, flags)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                val showIntent = Intent(context, MainActivity::class.java).apply {
+                    setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                val showPendingIntent = PendingIntent.getActivity(
+                    context,
+                    requestCode + 1,
+                    showIntent,
+                    flags
+                )
+                val alarmClockInfo = AlarmManager.AlarmClockInfo(triggerMs, showPendingIntent)
+                alarmManager.setAlarmClock(alarmClockInfo, pendingIntent)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pendingIntent)
             } else {
                 alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerMs, pendingIntent)
             }
             Log.d("EventAlarmScheduler", "Alarm scheduled for event '${event.title}' at ${Date(triggerMs)}")
+            if (logToAppLogger) {
+                val formatted = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(triggerMs))
+                AppLogger.log(
+                    context,
+                    "یادآور رویداد",
+                    "تنظیم زنگ برای «${event.title}» در ${PersianCalendarHelper.toPersianDigits(formatted)}"
+                )
+            }
         } catch (e: Exception) {
             Log.e("EventAlarmScheduler", "Error scheduling alarm: ${e.message}")
+            if (logToAppLogger) {
+                AppLogger.log(
+                    context,
+                    "یادآور رویداد",
+                    "خطا در تنظیم زنگ «${event.title}»: ${e.message}",
+                    isSuccess = false
+                )
+            }
         }
     }
 
@@ -98,10 +130,15 @@ object EventAlarmScheduler {
      * alarm, and a soft-deleted row must not leave a ghost behind.
      */
     fun rearmAll(context: Context, events: List<EventEntity>) {
+        var armedCount = 0
         events.forEach { event ->
             cancelEventAlarm(context, event.id)
-            if (!event.isDeleted) scheduleEventAlarm(context, event)
+            if (!event.isDeleted) {
+                if (triggerTimeMillis(event) != null) armedCount++
+                scheduleEventAlarm(context, event, logToAppLogger = false)
+            }
         }
+        AppLogger.log(context, "یادآور رویداد", "بازآرایی زنگ یادآور برای $armedCount رویداد فعال انجام شد")
     }
 
     fun cancelEventAlarm(context: Context, eventId: String) {

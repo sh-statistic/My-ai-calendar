@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
+import com.example.data.AppLogger
 
 class EventAlarmReceiver : BroadcastReceiver() {
 
@@ -27,15 +28,33 @@ class EventAlarmReceiver : BroadcastReceiver() {
         val message = intent.getStringExtra("event_desc") ?: "زمان فرا رسیدن رویداد ثبت‌شده در تقویم"
         val eventId = intent.getStringExtra("event_id") ?: "0"
 
-        // Wake screen
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val wakeLock = powerManager?.newWakeLock(
-            PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
-            "Hamgam:EventAlarmWakeLock"
-        )
-        wakeLock?.acquire(30000L) // 30 seconds
+        AppLogger.log(context, "یادآور رویداد", "دریافت آلارم برای رویداد «$title»")
 
-        showEventAlarmNotification(context, title, message, eventId.hashCode())
+        val serviceIntent = Intent(context, EventAlarmService::class.java).apply {
+            action = EventAlarmService.ACTION_START_ALARM
+            putExtra(EventAlarmService.EXTRA_EVENT_ID, eventId)
+            putExtra(EventAlarmService.EXTRA_EVENT_TITLE, title)
+            putExtra(EventAlarmService.EXTRA_EVENT_DESC, message)
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
+        } catch (e: Exception) {
+            AppLogger.log(context, "یادآور رویداد", "خطا در اجرای سرویس زنگ، نمایش اعلان جایگزین: ${e.message}", isSuccess = false)
+            // Wake screen & fallback notification
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            @Suppress("DEPRECATION")
+            val wakeLock = powerManager?.newWakeLock(
+                PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "Hamgam:EventAlarmWakeLock"
+            )
+            wakeLock?.acquire(30000L)
+            showEventAlarmNotification(context, title, message, eventId.hashCode())
+        }
     }
 
     private fun showEventAlarmNotification(context: Context, title: String, message: String, notificationId: Int) {
