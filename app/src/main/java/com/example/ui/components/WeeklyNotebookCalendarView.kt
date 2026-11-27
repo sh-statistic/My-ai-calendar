@@ -340,8 +340,7 @@ fun WeeklyNotebookCalendarView(
             val gridBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (isDarkTheme) 0.55f else 0.75f)
             val shamsiColumnBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTheme) 0.5f else 0.65f)
 
-            // افکت واقعی ورق زدن برگه دفتر هنگام سوایپ: چرخش سه‌بعدی حول لبه شیرازه + سایه خم شدن کاغذ
-            // آفست داخل خود لایه گرافیکی خوانده می‌شود تا حین سوایپ بازترکیبی (recomposition) رخ ندهد
+            // افکت ورق زدن کاغذ واقعی: چرخش سه‌بعدی عمیق حول شیرازه + سایه‌ی خم + نمایش پشت ورق
             Card(
                 modifier = Modifier
                     .fillMaxSize()
@@ -350,33 +349,67 @@ fun WeeklyNotebookCalendarView(
                         val fraction = pageOffset.coerceIn(-1f, 1f)
                         val absFraction = kotlin.math.abs(fraction)
 
-                        // محور چرخش روی لبه مقابل جهت سوایپ قرار می‌گیرد تا صفحه مثل برگه کاغذ از شیرازه تا بخورد
+                        // محور چرخش دقیقاً روی لبه شیرازه (سمتی که صفحه ازش تا می‌خوره)
                         transformOrigin = TransformOrigin(
                             pivotFractionX = if (fraction >= 0f) 1f else 0f,
                             pivotFractionY = 0.5f
                         )
-                        rotationY = -fraction * 32f
-                        cameraDistance = 16f * density
 
-                        // صفحه پشتی کمی جمع‌تر و کم‌نورتر دیده می‌شود تا حس لایه‌لایه بودن دفتر ایجاد شود
-                        val flipScale = 1f - absFraction * 0.05f
-                        scaleX = flipScale
-                        scaleY = flipScale
-                        alpha = 1f - absFraction * 0.22f
+                        // چرخش واقعی ورق: تا ۸۰ درجه مثل باز شدن واقعی برگه کاغذ
+                        rotationY = -fraction * 80f
+
+                        // فاصله دوربین بیشتر = پرسپکتیو طبیعی‌تر و واقعی‌تر
+                        cameraDistance = 20f * density
+
+                        // وقتی ورق تا می‌خوره، لبه نزدیک کمی باریک‌تر دیده می‌شه (پرسپکتیو کاغذ)
+                        scaleX = 1f - absFraction * 0.03f
+                        scaleY = 1f - absFraction * 0.02f
+
+                        // صفحه‌ای که داره ورق می‌خوره کم‌کم شفاف‌تر میشه
+                        alpha = 1f - absFraction * 0.35f
                     }
                     .drawWithContent {
                         drawContent()
                         val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                         val fraction = pageOffset.coerceIn(-1f, 1f)
                         val absFraction = kotlin.math.abs(fraction)
-                        if (absFraction > 0.01f) {
-                            val shadowAlpha = (absFraction * 0.28f).coerceIn(0f, 0.28f)
-                            val colors = if (fraction >= 0f) {
-                                listOf(Color.Transparent, Color.Black.copy(alpha = shadowAlpha))
+                        if (absFraction > 0.005f) {
+                            // سایه‌ی خم کاغذ: یه نوار تاریک باریک نزدیک لبه شیرازه + گرادیان ملایم روی کل صفحه
+                            val foldShadowAlpha = (absFraction * 0.45f).coerceIn(0f, 0.45f)
+                            val pageShadowAlpha = (absFraction * 0.18f).coerceIn(0f, 0.18f)
+
+                            // سایه ملایم کل صفحه (حس عمق بین ورق‌ها)
+                            val pageColors = if (fraction >= 0f) {
+                                listOf(Color.Transparent, Color.Black.copy(alpha = pageShadowAlpha))
                             } else {
-                                listOf(Color.Black.copy(alpha = shadowAlpha), Color.Transparent)
+                                listOf(Color.Black.copy(alpha = pageShadowAlpha), Color.Transparent)
                             }
-                            drawRect(brush = Brush.horizontalGradient(colors))
+                            drawRect(brush = Brush.horizontalGradient(pageColors))
+
+                            // سایه‌ی تاریک‌تر باریک نزدیک خط تا (شیرازه) - حس خم شدن واقعی کاغذ
+                            val foldWidth = size.width * 0.15f
+                            val foldColors = if (fraction >= 0f) {
+                                listOf(Color.Transparent, Color.Black.copy(alpha = foldShadowAlpha))
+                            } else {
+                                listOf(Color.Black.copy(alpha = foldShadowAlpha), Color.Transparent)
+                            }
+                            if (fraction >= 0f) {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = foldColors,
+                                        startX = size.width - foldWidth,
+                                        endX = size.width
+                                    )
+                                )
+                            } else {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = foldColors,
+                                        startX = 0f,
+                                        endX = foldWidth
+                                    )
+                                )
+                            }
                         }
                     },
                 colors = CardDefaults.cardColors(
