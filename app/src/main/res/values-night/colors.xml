@@ -2,7 +2,7 @@
 <resources>
     <color name="notif_text_primary">#FFF9FAFB</color>
     <color name="notif_text_secondary">#FF9CA3AF</color>
-    <color name="notif_accent">#FF2DD4BF</color>
-    <color name="notif_badge_bg">#262DD4BF</color>
+    <color name="notif_accent">#FFFBBF24</color>
+    <color name="notif_badge_bg">#26FBBF24</color>
     <color name="notif_divider">#FF374151</color>
 </resources>

@@ -153,7 +153,7 @@ object PersistentCalendarNotifier {
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_calendar)
-                .setColor(0xFF0D9488.toInt())
+                .setColor(0xFFD97706.toInt())
                 .setContentTitle(jalaliTitle)
                 .setContentText(remainingText)
                 .setOngoing(true)
@@ -201,14 +201,21 @@ object PersistentCalendarNotifier {
     }
 
     private fun formatRemainingText(prayerName: String, remainingMinutes: Int): String {
+        val shortName = when {
+            prayerName.contains("صبح") -> "صبح"
+            prayerName.contains("طلوع") -> "طلوع"
+            prayerName.contains("ظهر") -> "ظهر"
+            prayerName.contains("غروب") -> "غروب"
+            prayerName.contains("مغرب") -> "مغرب"
+            else -> prayerName
+        }
         val raw = when {
-            remainingMinutes <= 0 -> "هم‌اکنون $prayerName"
-            remainingMinutes < 60 -> "$remainingMinutes دقیقه تا $prayerName"
+            remainingMinutes <= 0 -> "هم‌اکنون $shortName"
+            remainingMinutes < 60 -> "$remainingMinutes د تا $shortName"
             else -> {
                 val h = remainingMinutes / 60
                 val m = remainingMinutes % 60
-                if (m == 0) "$h ساعت تا $prayerName"
-                else "$h ساعت و $m دقیقه تا $prayerName"
+                String.format(java.util.Locale.US, "%d:%02d تا %s", h, m, shortName)
             }
         }
         return PersianCalendarHelper.toPersianDigits(raw)
