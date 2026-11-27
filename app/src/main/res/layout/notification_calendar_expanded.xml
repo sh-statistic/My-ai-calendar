@@ -5,7 +5,8 @@
     android:layout_height="wrap_content"
     android:layoutDirection="rtl"
     android:orientation="vertical"
-    android:paddingVertical="2dp">
+    android:paddingTop="2dp"
+    android:paddingBottom="2dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -48,19 +49,23 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:background="@drawable/notif_badge_bg"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="5dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
             android:text="مغرب ۱۷:۱۲"
             android:textColor="@color/notif_accent"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <View
+    <ImageView
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginVertical="7dp"
-        android:background="@color/notif_divider" />
+        android:layout_marginTop="7dp"
+        android:layout_marginBottom="7dp"
+        android:background="@color/notif_divider"
+        android:contentDescription="@null" />
 
     <LinearLayout
         android:layout_width="match_parent"
