@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,10 +68,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToDown
@@ -238,9 +232,9 @@ fun WeeklyNotebookCalendarView(
     val todayJalali = remember { PersianCalendarHelper.getCurrentJalaliDate() }
 
     val initialPage = remember { jalaliToWeekPage(selectedDate) }
-    val pagerState = rememberPagerState(
+    val pagerState = rememberPageCurlState(
         initialPage = initialPage,
-        pageCount = { 30000 }
+        pageCount = 30000
     )
 
     // دکمهٔ «امروز»: با پالس ناوبری کار می‌کند، نه فقط تغییر تاریخ، تا حتی وقتی تاریخ انتخابی از قبل امروز است هم همیشه و فوری بپرد
@@ -287,11 +281,9 @@ fun WeeklyNotebookCalendarView(
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .testTag("weekly_notebook_view")
     ) {
-        HorizontalPager(
+        PageCurlPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            beyondViewportPageCount = 1,
-            key = { it }
+            modifier = Modifier.fillMaxSize()
         ) { page ->
             val saturday = remember(page) { weekPageToSaturday(page) }
             val weekDates = remember(saturday) {
@@ -340,78 +332,8 @@ fun WeeklyNotebookCalendarView(
             val gridBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (isDarkTheme) 0.55f else 0.75f)
             val shamsiColumnBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTheme) 0.5f else 0.65f)
 
-            // افکت ورق زدن کاغذ واقعی: چرخش سه‌بعدی عمیق حول شیرازه + سایه‌ی خم + نمایش پشت ورق
             Card(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                        val fraction = pageOffset.coerceIn(-1f, 1f)
-                        val absFraction = kotlin.math.abs(fraction)
-
-                        // محور چرخش دقیقاً روی لبه شیرازه (سمتی که صفحه ازش تا می‌خوره)
-                        transformOrigin = TransformOrigin(
-                            pivotFractionX = if (fraction >= 0f) 1f else 0f,
-                            pivotFractionY = 0.5f
-                        )
-
-                        // چرخش واقعی ورق: تا ۸۰ درجه مثل باز شدن واقعی برگه کاغذ
-                        rotationY = -fraction * 80f
-
-                        // فاصله دوربین بیشتر = پرسپکتیو طبیعی‌تر و واقعی‌تر
-                        cameraDistance = 20f * density
-
-                        // وقتی ورق تا می‌خوره، لبه نزدیک کمی باریک‌تر دیده می‌شه (پرسپکتیو کاغذ)
-                        scaleX = 1f - absFraction * 0.03f
-                        scaleY = 1f - absFraction * 0.02f
-
-                        // صفحه‌ای که داره ورق می‌خوره کم‌کم شفاف‌تر میشه
-                        alpha = 1f - absFraction * 0.35f
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                        val fraction = pageOffset.coerceIn(-1f, 1f)
-                        val absFraction = kotlin.math.abs(fraction)
-                        if (absFraction > 0.005f) {
-                            // سایه‌ی خم کاغذ: یه نوار تاریک باریک نزدیک لبه شیرازه + گرادیان ملایم روی کل صفحه
-                            val foldShadowAlpha = (absFraction * 0.45f).coerceIn(0f, 0.45f)
-                            val pageShadowAlpha = (absFraction * 0.18f).coerceIn(0f, 0.18f)
-
-                            // سایه ملایم کل صفحه (حس عمق بین ورق‌ها)
-                            val pageColors = if (fraction >= 0f) {
-                                listOf(Color.Transparent, Color.Black.copy(alpha = pageShadowAlpha))
-                            } else {
-                                listOf(Color.Black.copy(alpha = pageShadowAlpha), Color.Transparent)
-                            }
-                            drawRect(brush = Brush.horizontalGradient(pageColors))
-
-                            // سایه‌ی تاریک‌تر باریک نزدیک خط تا (شیرازه) - حس خم شدن واقعی کاغذ
-                            val foldWidth = size.width * 0.15f
-                            val foldColors = if (fraction >= 0f) {
-                                listOf(Color.Transparent, Color.Black.copy(alpha = foldShadowAlpha))
-                            } else {
-                                listOf(Color.Black.copy(alpha = foldShadowAlpha), Color.Transparent)
-                            }
-                            if (fraction >= 0f) {
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = foldColors,
-                                        startX = size.width - foldWidth,
-                                        endX = size.width
-                                    )
-                                )
-                            } else {
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = foldColors,
-                                        startX = 0f,
-                                        endX = foldWidth
-                                    )
-                                )
-                            }
-                        }
-                    },
+                modifier = Modifier.fillMaxSize(),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
