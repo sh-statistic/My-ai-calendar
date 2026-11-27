@@ -197,7 +197,11 @@ class MainActivity : ComponentActivity() {
                         // Request notification permission on Android 13+ (TIRAMISU)
                         val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                             contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-                            onResult = { /* granted or denied handled gracefully */ }
+                            onResult = { granted ->
+                                if (granted) {
+                                    com.example.widget.PersistentCalendarNotifier.refresh(context)
+                                }
+                            }
                         )
 
                         // Request storage permission for safety backup on Android 6-9 (API 23-28)
@@ -218,6 +222,7 @@ class MainActivity : ComponentActivity() {
                             }
                             com.example.calendar.PersianOccasionsHelper.loadOfficialDataForYear(applicationContext, 1405)
                             com.example.calendar.HijriOffsetManager.init(applicationContext)
+                            com.example.widget.PersistentCalendarNotifier.refresh(applicationContext)
                         }
 
                         var selectedTab by remember { mutableIntStateOf(0) }

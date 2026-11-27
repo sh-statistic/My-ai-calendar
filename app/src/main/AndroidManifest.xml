@@ -163,21 +163,6 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <receiver
-            android:name=".widget.CalendarPrayerWidgetProvider"
-            android:exported="true"
-            android:label="@string/widget_calendar_prayer_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.intent.action.DATE_CHANGED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/calendar_prayer_widget_info" />
-        </receiver>
-
-        <receiver
             android:name=".widget.PersistentCalendarRefreshReceiver"
             android:enabled="true"
             android:exported="true">

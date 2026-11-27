@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -26,7 +27,8 @@ object PersistentCalendarNotifier {
     private const val PREFS_NAME = "persistent_calendar_notif_prefs"
     private const val KEY_ENABLED = "enabled"
 
-    const val CHANNEL_ID = "persistent_calendar_status"
+    private const val TAG = "PersistentCalendarNotif"
+    const val CHANNEL_ID = "persistent_calendar_v2"
     const val NOTIFICATION_ID = 9920
     const val ACTION_REFRESH = "com.example.ACTION_REFRESH_PERSISTENT_NOTIF"
 
@@ -162,7 +164,7 @@ object PersistentCalendarNotifier {
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -173,16 +175,22 @@ object PersistentCalendarNotifier {
 
             nm.notify(NOTIFICATION_ID, notification)
             scheduleNextRefresh(context, prayerTimes, now)
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to post persistent notification: ${e.message}", e)
+        }
     }
 
     private fun ensureChannel(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // Remove old low-importance channel if present
+            if (nm.getNotificationChannel("persistent_calendar_status") != null) {
+                nm.deleteNotificationChannel("persistent_calendar_status")
+            }
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     "نوار دائمی تاریخ و اوقات شرعی",
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = "نمایش دائمی تاریخ روز و اوقات شرعی در نوار اعلان بالای گوشی"
                     setShowBadge(false)
