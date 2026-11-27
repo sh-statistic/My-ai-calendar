@@ -52,6 +52,7 @@ object FajrAlarmManager {
         } else {
             cancelFajrAlarm(context)
         }
+        com.example.widget.CalendarPrayerWidgetProvider.updateAllWidgets(context)
     }
 
     fun scheduleFajrAlarm(context: Context) {

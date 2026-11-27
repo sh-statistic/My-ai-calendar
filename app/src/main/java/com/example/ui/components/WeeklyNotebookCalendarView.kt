@@ -70,6 +70,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -337,20 +340,44 @@ fun WeeklyNotebookCalendarView(
             val gridBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (isDarkTheme) 0.55f else 0.75f)
             val shamsiColumnBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTheme) 0.5f else 0.65f)
 
-            // حس ورق خوردن کاغذ هنگام سوایپ: چرخش خیلی ملایم دور محور عمودی + کمرنگ شدن لبه‌ها
-            // آفست داخل خود لایهٔ گرافیکی خوانده می‌شود تا حین سوایپ بازترکیبی (recomposition) رخ ندهد
+            // افکت واقعی ورق زدن برگه دفتر هنگام سوایپ: چرخش سه‌بعدی حول لبه شیرازه + سایه خم شدن کاغذ
+            // آفست داخل خود لایه گرافیکی خوانده می‌شود تا حین سوایپ بازترکیبی (recomposition) رخ ندهد
             Card(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                         val fraction = pageOffset.coerceIn(-1f, 1f)
-                        rotationY = fraction * 7f
-                        cameraDistance = 14f * density
-                        alpha = 1f - kotlin.math.abs(fraction) * 0.18f
-                        val flipScale = 1f - kotlin.math.abs(fraction) * 0.03f
+                        val absFraction = kotlin.math.abs(fraction)
+
+                        // محور چرخش روی لبه مقابل جهت سوایپ قرار می‌گیرد تا صفحه مثل برگه کاغذ از شیرازه تا بخورد
+                        transformOrigin = TransformOrigin(
+                            pivotFractionX = if (fraction >= 0f) 1f else 0f,
+                            pivotFractionY = 0.5f
+                        )
+                        rotationY = -fraction * 32f
+                        cameraDistance = 16f * density
+
+                        // صفحه پشتی کمی جمع‌تر و کم‌نورتر دیده می‌شود تا حس لایه‌لایه بودن دفتر ایجاد شود
+                        val flipScale = 1f - absFraction * 0.05f
                         scaleX = flipScale
                         scaleY = flipScale
+                        alpha = 1f - absFraction * 0.22f
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                        val fraction = pageOffset.coerceIn(-1f, 1f)
+                        val absFraction = kotlin.math.abs(fraction)
+                        if (absFraction > 0.01f) {
+                            val shadowAlpha = (absFraction * 0.28f).coerceIn(0f, 0.28f)
+                            val colors = if (fraction >= 0f) {
+                                listOf(Color.Transparent, Color.Black.copy(alpha = shadowAlpha))
+                            } else {
+                                listOf(Color.Black.copy(alpha = shadowAlpha), Color.Transparent)
+                            }
+                            drawRect(brush = Brush.horizontalGradient(colors))
+                        }
                     },
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface

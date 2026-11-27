@@ -6,4 +6,6 @@
     <string name="tab_chat">دستیار هوشمند</string>
     <string name="tab_sync">همگام‌سازی</string>
     <string name="tab_settings">تنظیمات</string>
+    <string name="widget_calendar_prayer_label">تقویم و اوقات شرعی همگام</string>
+    <string name="widget_calendar_prayer_desc">نمایش مینیمال تاریخ روز و اوقات شرعی شهر انتخاب‌شده</string>
 </resources>
