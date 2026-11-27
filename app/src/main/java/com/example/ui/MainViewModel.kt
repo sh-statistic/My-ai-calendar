@@ -854,17 +854,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startPrayerCountdownTicker() {
         viewModelScope.launch(Dispatchers.Default) {
             var lastRecordedDay = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+            var lastRecordedMinute = -1
             while (isActive) {
-                // هماهنگ‌سازی دقیق با شروع هر دقیقه ساعت سیستم
-                val millisToNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
-                delay(maxOf(1_000L, millisToNextMinute))
-                val currentDay = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+                val now = Calendar.getInstance()
+                val currentDay = now.get(Calendar.DAY_OF_YEAR)
+                val currentMinute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
                 if (currentDay != lastRecordedDay) {
                     lastRecordedDay = currentDay
                     _prayerTimes.value = calculateCurrentPrayerTimes()
                     checkMementoMonthAndYearStatus()
                 }
-                _nextPrayerInfo.value = calculateNextPrayerInfo()
+                if (currentMinute != lastRecordedMinute || currentDay != lastRecordedDay) {
+                    lastRecordedMinute = currentMinute
+                    _nextPrayerInfo.value = calculateNextPrayerInfo()
+                }
+                // حداکثر ۱۵ ثانیه صبر می‌کنیم تا پس از خروج از حالت خواب گوشی، شمارنده سریع هماهنگ شود
+                val millisToNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
+                delay(minOf(15_000L, maxOf(1_000L, millisToNextMinute)))
             }
         }
     }
