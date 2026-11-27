@@ -1098,6 +1098,7 @@ private fun FajrSmartAlarmCard(
     onOpenCityDialog: () -> Unit
 ) {
     val fajrSettings by viewModel.fajrAlarmSettings.collectAsState()
+    val context = LocalContext.current
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1159,6 +1160,37 @@ private fun FajrSmartAlarmCard(
                 OutlinedButton(onClick = onOpenCityDialog) {
                     Text(strings.changeCity, fontSize = 11.sp)
                 }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+            var persistentNotifEnabled by remember {
+                mutableStateOf(com.example.widget.PersistentCalendarNotifier.isEnabled(context))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = if (strings.isFa) "نوار دائمی تاریخ و اوقات شرعی" else "Persistent Date & Prayer Notification",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (strings.isFa) "نمایش همیشگی تاریخ و اذان بعدی در بالای گوشی (نوار اعلان)" else "Always show today's date & next prayer time in notification shade",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = persistentNotifEnabled,
+                    onCheckedChange = { enabled ->
+                        persistentNotifEnabled = enabled
+                        com.example.widget.PersistentCalendarNotifier.setEnabled(context, enabled)
+                    }
+                )
             }
 
             if (fajrSettings.isEnabled) {

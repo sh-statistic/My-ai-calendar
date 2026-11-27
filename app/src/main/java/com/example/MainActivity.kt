@@ -825,6 +825,7 @@ class MainActivity : ComponentActivity() {
         // الزام ۵: بررسی خودکار داشتن مجوز نصب در onResume و اجرای درجا و خودکار نصب بدون نیاز به کلیک مجدد
         viewModel.checkAndResumePendingInstall(this)
         viewModel.checkMementoMonthAndYearStatus()
+        com.example.widget.PersistentCalendarNotifier.refresh(this)
     }
 
     override fun onNewIntent(intent: Intent) {
