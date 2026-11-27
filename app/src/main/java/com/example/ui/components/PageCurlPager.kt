@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.graphics.Matrix as AndroidMatrix
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
@@ -22,17 +21,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -47,6 +41,12 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+
+internal enum class CurlAnchor {
+    TOP_CORNER,
+    MIDDLE_EDGE,
+    BOTTOM_CORNER
+}
 
 @Stable
 class PageCurlState(
@@ -64,8 +64,9 @@ class PageCurlState(
     internal var isCurling by mutableStateOf(false)
     internal var isUserDragging by mutableStateOf(false)
     internal var dragFingerOffset by mutableStateOf(Offset.Zero)
-    internal var isTopCorner by mutableStateOf(false)
-    // True when the corner being dragged starts on the right edge (x = W)
+    internal var dragOriginY by mutableStateOf(0f)
+    internal var curlAnchor by mutableStateOf(CurlAnchor.MIDDLE_EDGE)
+    // True when the edge/corner being dragged starts on the right edge (x = W)
     internal var curlFromRight by mutableStateOf(true)
     internal val fingerAnim = Animatable(Offset.Zero, Offset.VectorConverter)
     internal var isRtlLayout by mutableStateOf(true)
@@ -75,6 +76,7 @@ class PageCurlState(
     fun scrollToPage(page: Int) {
         val clamped = page.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         animJob?.cancel()
+        isUserDragging = false
         isCurling = false
         currentPage = clamped
         targetPage = clamped
@@ -95,9 +97,11 @@ class PageCurlState(
         animJob?.cancel()
         targetPage = clamped
         curlFromRight = fromRight
-        isTopCorner = false
+        curlAnchor = CurlAnchor.BOTTOM_CORNER
+        dragOriginY = h
         val startCorner = if (fromRight) Offset(w, h) else Offset(0f, h)
-        val endCorner = if (fromRight) Offset(-w * 0.95f, h * 0.85f) else Offset(w * 1.95f, h * 0.85f)
+        val endCorner = if (fromRight) Offset(-w * 0.95f, h * 0.88f) else Offset(w * 1.95f, h * 0.88f)
+        isUserDragging = false
         fingerAnim.snapTo(startCorner)
         isCurling = true
         try {
@@ -117,7 +121,7 @@ class PageCurlState(
         nextPage: Int,
         startFrom: Offset,
         endTarget: Offset,
-        velocityBoostMs: Int = 280
+        velocityBoostMs: Int = 260
     ) {
         animJob?.cancel()
         animJob = scope.launch {
@@ -127,7 +131,7 @@ class PageCurlState(
                 fingerAnim.animateTo(
                     targetValue = endTarget,
                     animationSpec = tween(
-                        durationMillis = velocityBoostMs.coerceIn(160, 380),
+                        durationMillis = velocityBoostMs.coerceIn(160, 360),
                         easing = FastOutSlowInEasing
                     )
                 )
@@ -167,55 +171,69 @@ private data class CurlGeometry(
     val unfoldedPoly: List<Offset>,
     val curlBackPoly: List<Offset>,
     val foldMid: Offset,
-    val foldNormal: Offset, // Unit vector pointing from unfolded side toward original corner
+    val foldNormal: Offset, // Unit vector pointing from unfolded side toward original edge/corner
     val foldStart: Offset,
-    val foldEnd: Offset,
-    val cornerOrigin: Offset,
-    val cornerTip: Offset
+    val foldEnd: Offset
 )
 
 /**
  * Computes exact 2D paper-curl geometry using Sutherland-Hodgman polygon clipping
- * against the perpendicular bisector of (cornerOrigin -> clampedFinger).
+ * against the perpendicular bisector of (anchorOrigin -> clampedFinger).
+ *
+ * - When anchor is TOP_CORNER or BOTTOM_CORNER, the corner curls diagonally toward the finger.
+ * - When anchor is MIDDLE_EDGE, the entire vertical edge of the page folds naturally like turning
+ *   a book page from its middle, without artificially lifting only the bottom corner.
  */
 private fun computeCurlGeometry(
     width: Float,
     height: Float,
     finger: Offset,
     fromRight: Boolean,
-    fromTop: Boolean
+    anchor: CurlAnchor,
+    originY: Float
 ): CurlGeometry? {
     if (width <= 1f || height <= 1f) return null
 
     val cx = if (fromRight) width else 0f
-    val cy = if (fromTop) 0f else height
+    val cy = when (anchor) {
+        CurlAnchor.TOP_CORNER -> 0f
+        CurlAnchor.BOTTOM_CORNER -> height
+        CurlAnchor.MIDDLE_EDGE -> originY.coerceIn(height * 0.25f, height * 0.75f)
+    }
     val spineX = if (fromRight) 0f else width
-    val spineCornerSameY = Offset(spineX, cy)
-    val spineCornerOppY = Offset(spineX, if (fromTop) height else 0f)
 
-    // Clamp finger position to physical paper constraints around the spine hinges
     var px = finger.x
     var py = finger.y
 
-    // Constraint 1: distance from same-side spine corner <= width
-    val d1x = px - spineCornerSameY.x
-    val d1y = py - spineCornerSameY.y
-    val dist1 = hypot(d1x, d1y)
-    if (dist1 > width && dist1 > 0.001f) {
-        val scale = width / dist1
-        px = spineCornerSameY.x + d1x * scale
-        py = spineCornerSameY.y + d1y * scale
-    }
+    if (anchor == CurlAnchor.MIDDLE_EDGE) {
+        // Keep the fold mostly vertical with only subtle tilt if the user moves vertically,
+        // so dragging from the middle of the page curls the whole sheet naturally.
+        val dyOffset = (finger.y - cy) * 0.14f
+        py = cy + dyOffset
+        px = if (fromRight) px.coerceIn(-width, width - 1.5f) else px.coerceIn(1.5f, width * 2f)
+    } else {
+        // Clamp finger position to physical paper constraints around the spine hinges
+        val spineCornerSameY = Offset(spineX, cy)
+        val spineCornerOppY = Offset(spineX, if (anchor == CurlAnchor.TOP_CORNER) height else 0f)
 
-    // Constraint 2: distance from opposite spine corner <= diagonal
-    val maxDiag = hypot(width, height)
-    val d2x = px - spineCornerOppY.x
-    val d2y = py - spineCornerOppY.y
-    val dist2 = hypot(d2x, d2y)
-    if (dist2 > maxDiag && dist2 > 0.001f) {
-        val scale = maxDiag / dist2
-        px = spineCornerOppY.x + d2x * scale
-        py = spineCornerOppY.y + d2y * scale
+        val d1x = px - spineCornerSameY.x
+        val d1y = py - spineCornerSameY.y
+        val dist1 = hypot(d1x, d1y)
+        if (dist1 > width && dist1 > 0.001f) {
+            val scale = width / dist1
+            px = spineCornerSameY.x + d1x * scale
+            py = spineCornerSameY.y + d1y * scale
+        }
+
+        val maxDiag = hypot(width, height)
+        val d2x = px - spineCornerOppY.x
+        val d2y = py - spineCornerOppY.y
+        val dist2 = hypot(d2x, d2y)
+        if (dist2 > maxDiag && dist2 > 0.001f) {
+            val scale = maxDiag / dist2
+            px = spineCornerOppY.x + d2x * scale
+            py = spineCornerOppY.y + d2y * scale
+        }
     }
 
     val dx = cx - px
@@ -223,13 +241,12 @@ private fun computeCurlGeometry(
     val distCP = hypot(dx, dy)
     if (distCP < 1.5f) return null
 
-    // Midpoint M and unit normal n pointing from unfolded side toward original corner C
+    // Midpoint M and unit normal n pointing from unfolded side toward original edge/corner
     val mx = (cx + px) * 0.5f
     val my = (cy + py) * 0.5f
     val nx = dx / distCP
     val ny = dy / distCP
 
-    // Signed distance to fold line: positive = corner side (folded), negative = spine side (unfolded)
     fun signedDist(pt: Offset): Float = (pt.x - mx) * nx + (pt.y - my) * ny
 
     val pageRect = listOf(
@@ -284,9 +301,7 @@ private fun computeCurlGeometry(
         foldMid = Offset(mx, my),
         foldNormal = Offset(nx, ny),
         foldStart = fStart,
-        foldEnd = fEnd,
-        cornerOrigin = Offset(cx, cy),
-        cornerTip = Offset(px, py)
+        foldEnd = fEnd
     )
 }
 
@@ -296,15 +311,10 @@ fun PageCurlPager(
     modifier: Modifier = Modifier,
     pageContent: @Composable (page: Int) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
     val isRtl = layoutDirection == LayoutDirection.Rtl
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    // Reusable graphics layer for capturing the current page to render its translucent backside
-    val currentPageLayer = rememberGraphicsLayer()
-
-    // Keep layout direction synced for programmatic animations
     state.isRtlLayout = isRtl
 
     Box(
@@ -327,7 +337,7 @@ fun PageCurlPager(
 
                     var dragging = false
                     var dragFromRight = true
-                    var dragFromTop = false
+                    var anchor = CurlAnchor.MIDDLE_EDGE
                     var nextPage = state.currentPage
                     var lastPos = startPos
                     var lastDeltaX = 0f
@@ -345,11 +355,15 @@ fun PageCurlPager(
                                     (dragFromRight && lastDeltaX < -18f) ||
                                     (!dragFromRight && lastDeltaX > 18f)
 
-                                val cy = if (dragFromTop) 0f else h
+                                val targetY = when (anchor) {
+                                    CurlAnchor.TOP_CORNER -> 0f
+                                    CurlAnchor.BOTTOM_CORNER -> h
+                                    CurlAnchor.MIDDLE_EDGE -> state.dragOriginY
+                                }
                                 val endTarget = if (shouldComplete) {
-                                    if (dragFromRight) Offset(-w * 0.98f, cy) else Offset(w * 1.98f, cy)
+                                    if (dragFromRight) Offset(-w * 0.98f, targetY) else Offset(w * 1.98f, targetY)
                                 } else {
-                                    if (dragFromRight) Offset(w, cy) else Offset(0f, cy)
+                                    if (dragFromRight) Offset(w, targetY) else Offset(0f, targetY)
                                 }
                                 state.launchSnapAnimation(
                                     completeTurn = shouldComplete,
@@ -374,15 +388,19 @@ fun PageCurlPager(
                             val cornerIntent = rightCornerPull || leftCornerPull
 
                             if (horizontalIntent || cornerIntent) {
-                                // Determine direction of drag
                                 dragFromRight = when {
                                     rightCornerPull -> true
                                     leftCornerPull -> false
                                     else -> totalDx < 0f
                                 }
-                                dragFromTop = startPos.y < h * 0.35f
 
-                                // Determine target page based on RTL/LTR
+                                // Determine anchor strictly from where the user placed their finger vertically
+                                anchor = when {
+                                    startPos.y < h * 0.28f -> CurlAnchor.TOP_CORNER
+                                    startPos.y > h * 0.72f -> CurlAnchor.BOTTOM_CORNER
+                                    else -> CurlAnchor.MIDDLE_EDGE
+                                }
+
                                 val deltaPage = if (isRtl) {
                                     if (dragFromRight) -1 else +1
                                 } else {
@@ -390,7 +408,6 @@ fun PageCurlPager(
                                 }
                                 val candidatePage = state.currentPage + deltaPage
                                 if (candidatePage !in 0 until state.pageCount) {
-                                    // At boundary, ignore curl
                                     break
                                 }
 
@@ -399,13 +416,20 @@ fun PageCurlPager(
                                 nextPage = candidatePage
                                 state.targetPage = nextPage
                                 state.curlFromRight = dragFromRight
-                                state.isTopCorner = dragFromTop
+                                state.curlAnchor = anchor
+                                state.dragOriginY = startPos.y.coerceIn(h * 0.25f, h * 0.75f)
 
-                                val initialCorner = Offset(
-                                    x = if (dragFromRight) (w - 4f).coerceAtLeast(curPos.x) else 4f.coerceAtMost(curPos.x),
-                                    y = curPos.y.coerceIn(0f, h)
-                                )
-                                state.dragFingerOffset = initialCorner
+                                val initialX = if (dragFromRight) {
+                                    (w - abs(totalDx).coerceAtLeast(4f)).coerceAtMost(w - 2f)
+                                } else {
+                                    abs(totalDx).coerceAtLeast(4f).coerceAtLeast(2f)
+                                }
+                                val initialY = if (anchor == CurlAnchor.MIDDLE_EDGE) {
+                                    state.dragOriginY
+                                } else {
+                                    curPos.y.coerceIn(0f, h)
+                                }
+                                state.dragFingerOffset = Offset(initialX, initialY)
                                 state.isUserDragging = true
                                 state.isCurling = true
                                 change.consume()
@@ -415,18 +439,28 @@ fun PageCurlPager(
                             lastPos = curPos
                             change.consume()
 
-                            // Map finger position to natural corner position
-                            val cornerY = if (dragFromTop) {
-                                curPos.y.coerceIn(0f, h * 0.85f)
+                            // Map finger drag relative to the start point when dragging from middle/anywhere,
+                            // or directly to finger X when grabbing near the edge.
+                            val nearStartEdge = (dragFromRight && startPos.x > w * 0.72f) ||
+                                (!dragFromRight && startPos.x < w * 0.28f)
+                            val mappedX = if (nearStartEdge) {
+                                if (dragFromRight) curPos.x.coerceAtMost(w - 2f) else curPos.x.coerceAtLeast(2f)
                             } else {
-                                curPos.y.coerceIn(h * 0.15f, h)
+                                // Smooth 1:1 follow from the edge based on horizontal drag distance
+                                val travelX = curPos.x - startPos.x
+                                if (dragFromRight) {
+                                    (w + travelX * 1.15f).coerceAtMost(w - 2f)
+                                } else {
+                                    (travelX * 1.15f).coerceAtLeast(2f)
+                                }
                             }
-                            val cornerX = if (dragFromRight) {
-                                curPos.x.coerceAtMost(w - 2f)
-                            } else {
-                                curPos.x.coerceAtLeast(2f)
+
+                            val mappedY = when (anchor) {
+                                CurlAnchor.TOP_CORNER -> curPos.y.coerceIn(0f, h * 0.85f)
+                                CurlAnchor.BOTTOM_CORNER -> curPos.y.coerceIn(h * 0.15f, h)
+                                CurlAnchor.MIDDLE_EDGE -> curPos.y.coerceIn(h * 0.10f, h * 0.90f)
                             }
-                            state.dragFingerOffset = Offset(cornerX, cornerY)
+                            state.dragFingerOffset = Offset(mappedX, mappedY)
                         }
                     }
                 }
@@ -442,13 +476,14 @@ fun PageCurlPager(
                 height = h,
                 finger = activeFinger,
                 fromRight = state.curlFromRight,
-                fromTop = state.isTopCorner
+                anchor = state.curlAnchor,
+                originY = state.dragOriginY
             )
         } else {
             null
         }
 
-        // 1. Underneath Page (only composed/rendered while curling!)
+        // 1. Underneath Page (only composed/rendered while curling)
         if (state.isCurling && state.targetPage != state.currentPage) {
             Box(modifier = Modifier.fillMaxSize()) {
                 pageContent(state.targetPage)
@@ -469,7 +504,6 @@ fun PageCurlPager(
                         }
                         close()
                     }
-                    // Shadow on the exposed area of the underneath page
                     drawRect(
                         brush = Brush.linearGradient(
                             colors = listOf(
@@ -481,16 +515,15 @@ fun PageCurlPager(
                             end = end
                         )
                     )
-                    // Extra subtle ambient shadow under the curled flap
                     drawPath(
                         path = shadowPath,
-                        color = Color.Black.copy(alpha = 0.12f)
+                        color = Color.Black.copy(alpha = 0.14f)
                     )
                 }
             }
         }
 
-        // 2. Current Top Page (clipped to unfolded polygon when curling, and recorded into graphicsLayer)
+        // 2. Current Top Page (clipped to unfolded polygon when curling)
         val unfoldedClipShape = remember(curlGeom) {
             if (curlGeom == null) null
             else GenericShape { _, _ ->
@@ -508,25 +541,14 @@ fun PageCurlPager(
                     if (unfoldedClipShape != null) Modifier.clip(unfoldedClipShape) else Modifier
                 )
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        // Record full unclipped page into currentPageLayer so the backside can mirror it
-                        currentPageLayer.record {
-                            this@drawWithContent.drawContent()
-                        }
-                        drawContent()
-                    }
-            ) {
-                pageContent(state.currentPage)
-            }
+            pageContent(state.currentPage)
         }
 
-        // 3. Curled Backside Flap + 3D Cylinder Shading + Paper Edge Thickness
+        // 3. Opaque White Paper Backside Flap + 3D Cylinder Shading + Edge Thickness
         if (curlGeom != null) {
-            val paperBackTint = if (isDarkTheme) Color(0xFF232730) else Color(0xFFF6F3EB)
-            val edgeStrokeColor = if (isDarkTheme) Color(0xFF4B5563) else Color(0xFFD6D0C4)
+            // Solid opaque white paper backside (not translucent/glassy)
+            val opaquePaperWhite = if (isDarkTheme) Color(0xFFF3F4F6) else Color(0xFFFFFFFF)
+            val edgeStrokeColor = Color(0xFFD1D5DB)
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val curlBackPath = Path().apply {
@@ -536,73 +558,46 @@ fun PageCurlPager(
                     close()
                 }
 
+                // 100% opaque white paper back
+                drawPath(
+                    path = curlBackPath,
+                    color = opaquePaperWhite
+                )
+
                 val mx = curlGeom.foldMid.x
                 val my = curlGeom.foldMid.y
                 val nx = curlGeom.foldNormal.x
                 val ny = curlGeom.foldNormal.y
 
-                // Reflection matrix across the fold line
-                val a = 1f - 2f * nx * nx
-                val b = -2f * nx * ny
-                val c = 2f * nx * (nx * mx + ny * my)
-                val d = -2f * nx * ny
-                val e = 1f - 2f * ny * ny
-                val f = 2f * ny * (nx * mx + ny * my)
+                // 3D cylindrical curl lighting perpendicular to the fold line (toward -normal)
+                val curlExtent = max(
+                    curlGeom.curlBackPoly.maxOf { pt ->
+                        abs((pt.x - mx) * nx + (pt.y - my) * ny)
+                    },
+                    24f
+                )
+                val cylSpan = min(curlExtent, 150f)
+                val cylStart = Offset(mx, my)
+                val cylEnd = Offset(mx - nx * cylSpan, my - ny * cylSpan)
 
-                val reflectMatrix = AndroidMatrix().apply {
-                    setValues(
-                        floatArrayOf(
-                            a, b, c,
-                            d, e, f,
-                            0f, 0f, 1f
-                        )
+                // Realistic paper roll shadow & specular highlight on the white backside
+                drawPath(
+                    path = curlBackPath,
+                    brush = Brush.linearGradient(
+                        0.00f to Color.Black.copy(alpha = 0.26f),
+                        0.16f to Color.White.copy(alpha = 0.65f),
+                        0.42f to Color(0xFFE5E7EB).copy(alpha = 0.35f),
+                        1.00f to Color.Black.copy(alpha = 0.08f),
+                        start = cylStart,
+                        end = cylEnd
                     )
-                }
-
-                // Draw mirrored translucent backside inside curlBackPath
-                clipPath(curlBackPath) {
-                    drawIntoCanvas { canvas ->
-                        canvas.nativeCanvas.save()
-                        canvas.nativeCanvas.concat(reflectMatrix)
-                        drawLayer(currentPageLayer)
-                        canvas.nativeCanvas.restore()
-                    }
-
-                    // Semi-opaque paper backing so front ink bleeds through very faintly (~16%)
-                    drawPath(
-                        path = curlBackPath,
-                        color = paperBackTint.copy(alpha = 0.84f)
-                    )
-
-                    // 3D cylindrical curl lighting perpendicular to the fold line (toward -normal)
-                    val curlExtent = max(
-                        curlGeom.curlBackPoly.maxOf { pt ->
-                            abs((pt.x - mx) * nx + (pt.y - my) * ny)
-                        },
-                        24f
-                    )
-                    val cylSpan = min(curlExtent, 150f)
-                    val cylStart = Offset(mx, my)
-                    val cylEnd = Offset(mx - nx * cylSpan, my - ny * cylSpan)
-
-                    drawPath(
-                        path = curlBackPath,
-                        brush = Brush.linearGradient(
-                            0.00f to Color.Black.copy(alpha = 0.30f),
-                            0.18f to Color.White.copy(alpha = if (isDarkTheme) 0.14f else 0.42f),
-                            0.45f to Color.Transparent,
-                            1.00f to Color.Black.copy(alpha = 0.10f),
-                            start = cylStart,
-                            end = cylEnd
-                        )
-                    )
-                }
+                )
 
                 // Crisp paper edge thickness highlight/stroke on the curled flap
                 drawPath(
                     path = curlBackPath,
-                    color = edgeStrokeColor.copy(alpha = 0.7f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f)
+                    color = edgeStrokeColor,
+                    style = Stroke(width = 2.4f)
                 )
             }
         }
