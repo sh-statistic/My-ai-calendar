@@ -2073,6 +2073,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val notesWithBlocks = restoreBlockFiles(rawSyncData.copy(notes = notesWithAttachments))
                         val syncData = rawSyncData.copy(notes = notesWithBlocks)
                         repository.mergeSyncData(syncData, "پشتیبان اضطراری خودکار")
+                        // آلارم رویدادهای برگشته با بکاپ اضطراری هم دوباره فعال می‌شوند
+                        try {
+                            EventAlarmScheduler.rearmAll(app, repository.allActiveEvents.first())
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
                         // یادآورهای برگشته با بکاپ اضطراری هم دوباره فعال می‌شوند (مثل وارد کردن دستی)
                         try {
                             for (note in syncData.notes) {
