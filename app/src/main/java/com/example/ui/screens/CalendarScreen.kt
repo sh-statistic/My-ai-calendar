@@ -250,7 +250,17 @@ fun CalendarScreen(
         PersianOccasionsHelper.isHoliday(selectedDate.month, selectedDate.day, selectedDate.year)
     }
 
-    if (calendarViewMode == CalendarViewMode.WEEK) {
+    if (calendarViewMode == CalendarViewMode.YEAR_AT_GLANCE) {
+        com.example.ui.components.YearAtAGlanceView(
+            initialYear = viewYear,
+            onSelectDate = { date ->
+                viewModel.setSelectedDate(date)
+                viewModel.setViewYearMonth(date.year, date.month)
+                viewModel.exitYearAtGlance()
+            },
+            modifier = modifier.fillMaxSize()
+        )
+    } else if (calendarViewMode == CalendarViewMode.WEEK) {
         WeeklyNotebookCalendarView(
             viewModel = viewModel,
             onAddEventClick = { date ->

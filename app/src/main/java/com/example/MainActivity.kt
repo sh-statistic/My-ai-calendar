@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Checklist
@@ -384,11 +385,30 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier.padding(horizontal = 4.dp)
                                             )
 
-                                            // Left side: View Mode Toggle & Quick jump to Today
+                                            // Left side: View Mode Toggle, Year-at-a-Glance & Quick jump to Today
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
+                                                val isYearGlance = calendarViewMode == CalendarViewMode.YEAR_AT_GLANCE
+                                                IconButton(
+                                                    onClick = { viewModel.toggleYearAtGlance() },
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .background(
+                                                            color = if (isYearGlance) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                                            shape = CircleShape
+                                                        )
+                                                        .testTag("top_bar_year_glance_btn")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Visibility,
+                                                        contentDescription = if (isRtl) "در یک نگاه" else "Year at a glance",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+
                                                 IconButton(
                                                     onClick = { viewModel.toggleCalendarViewMode() },
                                                     modifier = Modifier
@@ -407,7 +427,10 @@ class MainActivity : ComponentActivity() {
                                                     color = todayBtnContainerColor,
                                                     shape = RoundedCornerShape(12.dp),
                                                     modifier = Modifier
-                                                        .clickable { viewModel.setToday() }
+                                                        .clickable {
+                                                            viewModel.exitYearAtGlance()
+                                                            viewModel.setToday()
+                                                        }
                                                         .testTag("btn_quick_today")
                                                 ) {
                                                     Row(

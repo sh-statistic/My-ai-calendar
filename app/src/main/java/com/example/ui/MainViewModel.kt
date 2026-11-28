@@ -57,7 +57,7 @@ import kotlinx.coroutines.Job
 import java.util.UUID
 
 enum class CalendarViewMode {
-    MONTH, WEEK
+    MONTH, WEEK, YEAR_AT_GLANCE
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -136,21 +136,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppPreferences.setDarkMode(getApplication(), enabled)
     }
 
-    // Calendar View Mode (MONTH vs WEEK)
-    private val _calendarViewMode = MutableStateFlow(
+    // Calendar View Mode (MONTH vs WEEK vs YEAR_AT_GLANCE)
+    private var lastGridViewMode: CalendarViewMode =
         if (AppPreferences.getCalendarViewMode(application) == "WEEK") CalendarViewMode.WEEK else CalendarViewMode.MONTH
-    )
+
+    private val _calendarViewMode = MutableStateFlow(lastGridViewMode)
     val calendarViewMode: StateFlow<CalendarViewMode> = _calendarViewMode.asStateFlow()
 
     fun toggleCalendarViewMode() {
         val next = if (_calendarViewMode.value == CalendarViewMode.MONTH) CalendarViewMode.WEEK else CalendarViewMode.MONTH
+        lastGridViewMode = next
         _calendarViewMode.value = next
         AppPreferences.setCalendarViewMode(getApplication(), next.name)
     }
 
+    fun toggleYearAtGlance() {
+        if (_calendarViewMode.value == CalendarViewMode.YEAR_AT_GLANCE) {
+            _calendarViewMode.value = lastGridViewMode
+        } else {
+            if (_calendarViewMode.value == CalendarViewMode.MONTH || _calendarViewMode.value == CalendarViewMode.WEEK) {
+                lastGridViewMode = _calendarViewMode.value
+            }
+            _calendarViewMode.value = CalendarViewMode.YEAR_AT_GLANCE
+        }
+    }
+
+    fun exitYearAtGlance() {
+        if (_calendarViewMode.value == CalendarViewMode.YEAR_AT_GLANCE) {
+            _calendarViewMode.value = lastGridViewMode
+        }
+    }
+
     fun setCalendarViewMode(mode: CalendarViewMode) {
+        if (mode == CalendarViewMode.MONTH || mode == CalendarViewMode.WEEK) {
+            lastGridViewMode = mode
+            AppPreferences.setCalendarViewMode(getApplication(), mode.name)
+        }
         _calendarViewMode.value = mode
-        AppPreferences.setCalendarViewMode(getApplication(), mode.name)
     }
 
     // Calendar State
