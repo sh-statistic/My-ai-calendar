@@ -1108,6 +1108,9 @@ object AppUpdateManager {
                 tempFile.delete()
             }
 
+            // Also save a public copy in Downloads so the APK survives uninstall and can be installed manually
+            copyApkToPublicDownloads(context, targetFile, apkName)
+
             withContext(Dispatchers.Main) {
                 onProgress(1f, targetFile.length(), targetFile.length())
             }
@@ -1120,6 +1123,53 @@ object AppUpdateManager {
             try { inputStream?.close() } catch (_: Exception) {}
             try { outputStream?.close() } catch (_: Exception) {}
             connection?.disconnect()
+        }
+    }
+
+    /**
+     * Copies the downloaded update APK into the device's public Downloads folder
+     * so it survives app uninstallation and remains easy for the user to install manually.
+     */
+    private fun copyApkToPublicDownloads(context: Context, apkFile: File, apkName: String) {
+        try {
+            if (!apkFile.exists() || apkFile.length() == 0L) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val projection = arrayOf(MediaStore.Downloads._ID)
+                val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ?"
+                val selectionArgs = arrayOf(apkName)
+                var existingUri: Uri? = null
+                resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                        existingUri = android.content.ContentUris.withAppendedId(collection, id)
+                    }
+                }
+                val targetUri = existingUri ?: run {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, apkName)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    resolver.insert(collection, values)
+                }
+                if (targetUri != null) {
+                    resolver.openOutputStream(targetUri, "wt")?.use { out ->
+                        apkFile.inputStream().use { input -> input.copyTo(out) }
+                    }
+                }
+            } else {
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (downloadsDir.exists() || downloadsDir.mkdirs()) {
+                    val publicFile = File(downloadsDir, apkName)
+                    apkFile.inputStream().use { input ->
+                        publicFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to copy APK to public Downloads: ${e.message}")
         }
     }
 
