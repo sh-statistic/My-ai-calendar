@@ -562,9 +562,9 @@ fun SettingsScreen(
 
                 Text(
                     text = if (strings.isFa) {
-                        "📌 پشتیبان خودکار پیش از آپدیت در مسیر Downloads/MyCalendar_SafetyBackup.json ذخیره می‌شود و از دکمه «بازیابی» قابل فراخوانی است."
+                        "📌 پشتیبان خودکار پیش از آپدیت در مسیر Downloads/MyCalendar_SafetyBackup.zip ذخیره می‌شود و از دکمه «ورود» قابل فراخوانی است."
                     } else {
-                        "📌 Pre-update auto-backups are saved at Downloads/MyCalendar_SafetyBackup.json and can be restored anytime via Import."
+                        "📌 Pre-update auto-backups are saved at Downloads/MyCalendar_SafetyBackup.zip and can be restored anytime via Import."
                     },
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
