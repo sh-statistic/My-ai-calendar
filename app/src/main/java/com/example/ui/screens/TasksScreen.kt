@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -332,14 +334,21 @@ fun TasksScreen(
                 }
             }
 
-            // Header 2: Task Status Filters — هم‌رنگ نوار بالایی تا کل بالای صفحهٔ وظایف یکدست باشد، مثل بقیهٔ بخش‌ها
+            // Header 2: Task Status Filters — کادر زرد مجزا و متمایز از کادر بالایی
+            val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val filterCardBg = if (isDarkTheme) Color(0xFF261D12) else Color(0xFFFEF3C7)
+            val filterCardBorder = if (isDarkTheme) Color(0xFFF59E0B).copy(alpha = 0.35f) else Color(0xFFF59E0B).copy(alpha = 0.55f)
+            val progressTrackColor = if (isDarkTheme) Color(0xFF3F2E18) else Color(0xFFFDE68A)
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = filterCardBg),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, filterCardBorder),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     // Status Filter Chips
                     Row(
                         modifier = Modifier
@@ -377,7 +386,7 @@ fun TasksScreen(
                             .fillMaxWidth()
                             .height(4.dp),
                         color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        trackColor = progressTrackColor
                     )
                 }
             }
