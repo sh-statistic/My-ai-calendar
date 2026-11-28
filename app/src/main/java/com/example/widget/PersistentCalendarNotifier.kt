@@ -8,11 +8,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.util.Log
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.calendar.HijriCalendarUtils
@@ -185,8 +191,10 @@ object PersistentCalendarNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val dayIcon = createDayNumberIcon(todayJalali.day, isFa)
+
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_calendar)
+                .setSmallIcon(dayIcon)
                 .setColor(0xFFD97706.toInt())
                 .setContentTitle(jalaliTitle)
                 .setContentText(remainingText)
@@ -209,6 +217,24 @@ object PersistentCalendarNotifier {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to post persistent notification: ${e.message}", e)
         }
+    }
+
+    private fun createDayNumberIcon(day: Int, isFa: Boolean): IconCompat {
+        val size = 72
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val text = if (isFa) PersianCalendarHelper.toPersianDigits(day.toString()) else day.toString()
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = if (text.length == 1) 58f else 46f
+        }
+        val fm = paint.fontMetrics
+        val y = (size - (fm.ascent + fm.descent)) / 2f
+        canvas.drawText(text, size / 2f, y, paint)
+        return IconCompat.createWithBitmap(bitmap)
     }
 
     private fun ensureChannel(nm: NotificationManager) {
