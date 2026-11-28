@@ -298,6 +298,7 @@ object PersistentCalendarNotifier {
                 prayerName.contains("ظهر") -> "ظهر"
                 prayerName.contains("غروب") -> "غروب"
                 prayerName.contains("مغرب") -> "مغرب"
+                prayerName.contains("نیمه‌شب") -> "نیمه‌شب"
                 else -> prayerName
             }
         } else {
@@ -307,6 +308,7 @@ object PersistentCalendarNotifier {
                 prayerName.contains("ظهر") -> "Dhuhr"
                 prayerName.contains("غروب") -> "Sunset"
                 prayerName.contains("مغرب") -> "Maghrib"
+                prayerName.contains("نیمه‌شب") -> "Midnight"
                 else -> prayerName
             }
         }
