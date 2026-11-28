@@ -138,7 +138,7 @@ object PersistentCalendarNotifier {
                 val hMonthEn = ISLAMIC_MONTH_NAMES_EN.getOrElse(hijri.month - 1) { "" }
                 "${hijri.day} $hMonthEn ${hijri.year}"
             }
-            val gregorianShort = "${todayGregorian.day} ${todayGregorian.monthName.take(3)} ${todayGregorian.year}"
+            val gregorianShort = "\u202A${todayGregorian.day} ${todayGregorian.monthName.take(3)} ${todayGregorian.year}\u202C"
 
             val cityName = FajrAlarmManager.getSettings(context).cityName
             val city = PrayerTimesCalculator.getCityByName(cityName)
@@ -173,12 +173,14 @@ object PersistentCalendarNotifier {
                 setTextViewText(R.id.notif_lbl_dhuhr, if (isFa) "ظهر" else "Dhuhr")
                 setTextViewText(R.id.notif_lbl_sunset, if (isFa) "غروب" else "Sunset")
                 setTextViewText(R.id.notif_lbl_maghrib, if (isFa) "مغرب" else "Maghrib")
+                setTextViewText(R.id.notif_lbl_midnight, if (isFa) "نیمه‌شب" else "Midnight")
 
                 setTextViewText(R.id.notif_fajr, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.fajr) else prayerTimes.fajr)
                 setTextViewText(R.id.notif_sunrise, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.sunrise) else prayerTimes.sunrise)
                 setTextViewText(R.id.notif_dhuhr, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.dhuhr) else prayerTimes.dhuhr)
                 setTextViewText(R.id.notif_sunset, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.sunset) else prayerTimes.sunset)
                 setTextViewText(R.id.notif_maghrib, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.maghrib) else prayerTimes.maghrib)
+                setTextViewText(R.id.notif_midnight, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.midnight) else prayerTimes.midnight)
             }
 
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -193,7 +195,7 @@ object PersistentCalendarNotifier {
 
             val dayIcon = createDayNumberIcon(todayJalali.day, isFa)
 
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(dayIcon)
                 .setColor(0xFFD97706.toInt())
                 .setContentTitle(jalaliTitle)
@@ -210,7 +212,14 @@ object PersistentCalendarNotifier {
                 .setCustomContentView(collapsedViews)
                 .setCustomBigContentView(expandedViews)
                 .setContentIntent(openAppPendingIntent)
-                .build()
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                // On Android 6 (pre-DecoratedCustomViewStyle), provide a matching amber circle largeIcon
+                // so the left icon slot isn't left blank.
+                builder.setLargeIcon(createCircleDayBitmap(todayJalali.day, isFa))
+            }
+
+            val notification = builder.build()
 
             nm.notify(NOTIFICATION_ID, notification)
             scheduleNextRefresh(context, now)
@@ -235,6 +244,27 @@ object PersistentCalendarNotifier {
         val y = (size - (fm.ascent + fm.descent)) / 2f
         canvas.drawText(text, size / 2f, y, paint)
         return IconCompat.createWithBitmap(bitmap)
+    }
+
+    private fun createCircleDayBitmap(day: Int, isFa: Boolean): Bitmap {
+        val size = 128
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFD97706.toInt()
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f - 4f, bgPaint)
+        val text = if (isFa) PersianCalendarHelper.toPersianDigits(day.toString()) else day.toString()
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = if (text.length == 1) 70f else 56f
+        }
+        val fm = textPaint.fontMetrics
+        val y = (size - (fm.ascent + fm.descent)) / 2f
+        canvas.drawText(text, size / 2f, y, textPaint)
+        return bitmap
     }
 
     private fun ensureChannel(nm: NotificationManager) {

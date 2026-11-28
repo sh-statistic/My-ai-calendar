@@ -86,7 +86,7 @@
                 android:layout_height="wrap_content"
                 android:text="صبح"
                 android:textColor="@color/notif_text_secondary"
-                android:textSize="10sp" />
+                android:textSize="9.5sp" />
 
             <TextView
                 android:id="@+id/notif_fajr"
@@ -95,7 +95,7 @@
                 android:layout_marginTop="1dp"
                 android:text="۰۵:۱۸"
                 android:textColor="@color/notif_text_primary"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -112,7 +112,7 @@
                 android:layout_height="wrap_content"
                 android:text="طلوع"
                 android:textColor="@color/notif_text_secondary"
-                android:textSize="10sp" />
+                android:textSize="9.5sp" />
 
             <TextView
                 android:id="@+id/notif_sunrise"
@@ -121,7 +121,7 @@
                 android:layout_marginTop="1dp"
                 android:text="۰۶:۴۵"
                 android:textColor="@color/notif_text_primary"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -138,7 +138,7 @@
                 android:layout_height="wrap_content"
                 android:text="ظهر"
                 android:textColor="@color/notif_text_secondary"
-                android:textSize="10sp" />
+                android:textSize="9.5sp" />
 
             <TextView
                 android:id="@+id/notif_dhuhr"
@@ -147,7 +147,7 @@
                 android:layout_marginTop="1dp"
                 android:text="۱۱:۵۶"
                 android:textColor="@color/notif_text_primary"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -164,7 +164,7 @@
                 android:layout_height="wrap_content"
                 android:text="غروب"
                 android:textColor="@color/notif_text_secondary"
-                android:textSize="10sp" />
+                android:textSize="9.5sp" />
 
             <TextView
                 android:id="@+id/notif_sunset"
@@ -173,7 +173,7 @@
                 android:layout_marginTop="1dp"
                 android:text="۱۶:۵۵"
                 android:textColor="@color/notif_text_primary"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -190,7 +190,7 @@
                 android:layout_height="wrap_content"
                 android:text="مغرب"
                 android:textColor="@color/notif_text_secondary"
-                android:textSize="10sp" />
+                android:textSize="9.5sp" />
 
             <TextView
                 android:id="@+id/notif_maghrib"
@@ -199,7 +199,33 @@
                 android:layout_marginTop="1dp"
                 android:text="۱۷:۱۲"
                 android:textColor="@color/notif_text_primary"
-                android:textSize="12sp"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/notif_lbl_midnight"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="نیمه‌شب"
+                android:textColor="@color/notif_text_secondary"
+                android:textSize="9.5sp" />
+
+            <TextView
+                android:id="@+id/notif_midnight"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="۲۳:۱۲"
+                android:textColor="@color/notif_text_primary"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
