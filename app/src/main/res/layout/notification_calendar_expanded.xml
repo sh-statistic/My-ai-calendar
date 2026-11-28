@@ -81,6 +81,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/notif_lbl_fajr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="صبح"
@@ -106,6 +107,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/notif_lbl_sunrise"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="طلوع"
@@ -131,6 +133,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/notif_lbl_dhuhr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="ظهر"
@@ -156,6 +159,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/notif_lbl_sunset"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="غروب"
@@ -181,6 +185,7 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/notif_lbl_maghrib"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="مغرب"

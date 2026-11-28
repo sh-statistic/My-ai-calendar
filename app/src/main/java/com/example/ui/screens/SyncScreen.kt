@@ -326,7 +326,7 @@ fun SyncScreen(
 
                 if (logs.isEmpty() && dbLogs.isEmpty()) {
                     Text(
-                        text = "هنوز درخواستی از افزونه کروم ثبت نشده است.",
+                        text = if (strings.isFa) "هنوز درخواستی از افزونه کروم ثبت نشده است." else "No sync requests from Chrome extension yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.Gray
                     )
@@ -334,7 +334,7 @@ fun SyncScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         logs.take(6).forEach { logLine ->
                             Text(
-                                text = logLine,
+                                text = com.example.data.AppLogger.localizeDetails(logLine, strings.isFa),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -360,7 +360,11 @@ fun SyncScreen(
             onDismissRequest = {},
             title = {
                 androidx.compose.material3.Text(
-                    if (activeBackupWork.isImport) "در حال برگردوندن بکاپ" else "در حال ساخت بکاپ"
+                    if (activeBackupWork.isImport) {
+                        if (strings.isFa) "در حال برگردوندن بکاپ" else "Restoring backup"
+                    } else {
+                        if (strings.isFa) "در حال ساخت بکاپ" else "Creating backup"
+                    }
                 )
             },
             text = {
@@ -370,7 +374,7 @@ fun SyncScreen(
                         androidx.compose.material3.LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                         Spacer(modifier = Modifier.height(8.dp))
                         val pctText = "${(fraction * 100).toInt()}%"
-                        androidx.compose.material3.Text(com.example.calendar.PersianCalendarHelper.toPersianDigits(pctText), fontSize = 13.sp)
+                        androidx.compose.material3.Text(strings.formatDigits(pctText), fontSize = 13.sp)
                     } else {
                         androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }

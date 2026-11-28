@@ -1594,7 +1594,7 @@ private fun ActivityAndSyncLogsCard(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = log.source,
+                                        text = com.example.data.AppLogger.localizeSource(log.source, strings.isFa),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (log.isSuccess) Color(0xFF0369A1) else Color(0xFFDC2626),
@@ -1604,7 +1604,7 @@ private fun ActivityAndSyncLogsCard(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = log.details,
+                                        text = com.example.data.AppLogger.localizeDetails(log.details, strings.isFa),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -1612,7 +1612,9 @@ private fun ActivityAndSyncLogsCard(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = formatLogTime(log.timestamp),
+                                        text = if (strings.isFa) formatLogTime(log.timestamp) else com.example.data.AppLogger.toLatinDigits(
+                                            java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US).format(java.util.Date(log.timestamp))
+                                        ),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1630,7 +1632,7 @@ private fun ActivityAndSyncLogsCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = log,
+                                text = com.example.data.AppLogger.localizeDetails(log, strings.isFa),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

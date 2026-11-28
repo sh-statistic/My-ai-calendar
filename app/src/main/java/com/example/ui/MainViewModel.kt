@@ -118,6 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppLanguage(lang: String) {
         AppPreferences.setAppLanguage(getApplication(), lang)
         _appLanguage.value = lang
+        com.example.widget.PersistentCalendarNotifier.refresh(getApplication())
     }
 
     // Dark Mode Theme State

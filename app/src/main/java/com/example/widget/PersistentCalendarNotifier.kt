@@ -20,6 +20,7 @@ import com.example.calendar.PersianCalendarHelper
 import com.example.calendar.PersianOccasionsHelper
 import com.example.prayer.FajrAlarmManager
 import com.example.prayer.PrayerTimesCalculator
+import com.example.settings.AppPreferences
 import java.util.Calendar
 
 object PersistentCalendarNotifier {
@@ -32,10 +33,17 @@ object PersistentCalendarNotifier {
     const val NOTIFICATION_ID = 9920
     const val ACTION_REFRESH = "com.example.ACTION_REFRESH_PERSISTENT_NOTIF"
 
-    private val ISLAMIC_MONTH_NAMES = listOf(
-        "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی",
-        "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان",
-        "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"
+    private val ISLAMIC_MONTH_NAMES_EN = listOf(
+        "Muharram", "Safar", "Rabi' I", "Rabi' II",
+        "Jumada I", "Jumada II", "Rajab", "Sha'ban",
+        "Ramadan", "Shawwal", "Dhu al-Qi'dah", "Dhu al-Hijjah"
+    )
+
+    private val WEEKDAY_NAMES_EN = listOf("Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri")
+
+    private val PERSIAN_MONTH_NAMES_EN = listOf(
+        "Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar",
+        "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand"
     )
 
     fun isEnabled(context: Context): Boolean {
@@ -81,18 +89,28 @@ object PersistentCalendarNotifier {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             ensureChannel(nm)
 
+            val isFa = AppPreferences.getAppLanguage(context) == "fa"
             val todayJalali = PersianCalendarHelper.getCurrentJalaliDate()
             val dowIndex = PersianCalendarHelper.getPersianDayOfWeek(
                 todayJalali.year,
                 todayJalali.month,
                 todayJalali.day
             )
-            val weekdayName = PersianCalendarHelper.WEEKDAY_NAMES_PERSIAN.getOrElse(dowIndex) { "" }
-            val jalaliTitle = PersianCalendarHelper.toPersianDigits(
-                "$weekdayName ${todayJalali.day} ${todayJalali.monthName} ${todayJalali.year}"
-            )
-
+            val weekdayName = if (isFa) {
+                PersianCalendarHelper.WEEKDAY_NAMES_PERSIAN.getOrElse(dowIndex) { "" }
+            } else {
+                WEEKDAY_NAMES_EN.getOrElse(dowIndex) { "" }
+            }
             val todayGregorian = PersianCalendarHelper.getCurrentGregorianDate()
+            val jalaliTitle = if (isFa) {
+                PersianCalendarHelper.toPersianDigits(
+                    "$weekdayName ${todayJalali.day} ${todayJalali.monthName} ${todayJalali.year}"
+                )
+            } else {
+                val pMonthEn = PERSIAN_MONTH_NAMES_EN.getOrElse(todayJalali.month - 1) { todayJalali.monthName }
+                "$weekdayName, ${todayGregorian.day} ${todayGregorian.monthName.take(3)} (${todayJalali.day} $pMonthEn)"
+            }
+
             val hijri = PersianOccasionsHelper.getHijriDate(
                 todayJalali.year,
                 todayJalali.month,
@@ -102,9 +120,19 @@ object PersistentCalendarNotifier {
                 todayJalali.month,
                 todayJalali.day
             )
-            val hijriMonth = ISLAMIC_MONTH_NAMES.getOrElse(hijri.month - 1) { "" }
-            val hijriFull = PersianCalendarHelper.toPersianDigits("${hijri.day} $hijriMonth ${hijri.year}")
-            val gregorianShort = "${todayGregorian.day} ${todayGregorian.monthName.take(3)}"
+            val islamicMonths = listOf(
+                "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی",
+                "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان",
+                "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"
+            )
+            val hijriFull = if (isFa) {
+                val hMonth = islamicMonths.getOrElse(hijri.month - 1) { "" }
+                PersianCalendarHelper.toPersianDigits("${hijri.day} $hMonth ${hijri.year}")
+            } else {
+                val hMonthEn = ISLAMIC_MONTH_NAMES_EN.getOrElse(hijri.month - 1) { "" }
+                "${hijri.day} $hMonthEn ${hijri.year}"
+            }
+            val gregorianShort = "${todayGregorian.day} ${todayGregorian.monthName.take(3)} ${todayGregorian.year}"
 
             val cityName = FajrAlarmManager.getSettings(context).cityName
             val city = PrayerTimesCalculator.getCityByName(cityName)
@@ -122,7 +150,7 @@ object PersistentCalendarNotifier {
                 now.get(Calendar.HOUR_OF_DAY),
                 now.get(Calendar.MINUTE)
             )
-            val remainingText = formatRemainingText(nextPrayer.name, nextPrayer.remainingMinutes)
+            val remainingText = formatRemainingText(nextPrayer.name, nextPrayer.remainingMinutes, isFa)
 
             val collapsedViews = RemoteViews(context.packageName, R.layout.notification_calendar_collapsed).apply {
                 setTextViewText(R.id.notif_jalali_date, jalaliTitle)
@@ -131,14 +159,20 @@ object PersistentCalendarNotifier {
 
             val expandedViews = RemoteViews(context.packageName, R.layout.notification_calendar_expanded).apply {
                 setTextViewText(R.id.notif_exp_jalali_date, jalaliTitle)
-                setTextViewText(R.id.notif_exp_sub_info, "$hijriFull  •  $gregorianShort")
+                setTextViewText(R.id.notif_exp_sub_info, if (isFa) "$hijriFull  •  ${todayGregorian.day} ${todayGregorian.monthName.take(3)}" else "$hijriFull  •  $gregorianShort")
                 setTextViewText(R.id.notif_exp_next_prayer, remainingText)
 
-                setTextViewText(R.id.notif_fajr, PersianCalendarHelper.toPersianDigits(prayerTimes.fajr))
-                setTextViewText(R.id.notif_sunrise, PersianCalendarHelper.toPersianDigits(prayerTimes.sunrise))
-                setTextViewText(R.id.notif_dhuhr, PersianCalendarHelper.toPersianDigits(prayerTimes.dhuhr))
-                setTextViewText(R.id.notif_sunset, PersianCalendarHelper.toPersianDigits(prayerTimes.sunset))
-                setTextViewText(R.id.notif_maghrib, PersianCalendarHelper.toPersianDigits(prayerTimes.maghrib))
+                setTextViewText(R.id.notif_lbl_fajr, if (isFa) "صبح" else "Fajr")
+                setTextViewText(R.id.notif_lbl_sunrise, if (isFa) "طلوع" else "Sunrise")
+                setTextViewText(R.id.notif_lbl_dhuhr, if (isFa) "ظهر" else "Dhuhr")
+                setTextViewText(R.id.notif_lbl_sunset, if (isFa) "غروب" else "Sunset")
+                setTextViewText(R.id.notif_lbl_maghrib, if (isFa) "مغرب" else "Maghrib")
+
+                setTextViewText(R.id.notif_fajr, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.fajr) else prayerTimes.fajr)
+                setTextViewText(R.id.notif_sunrise, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.sunrise) else prayerTimes.sunrise)
+                setTextViewText(R.id.notif_dhuhr, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.dhuhr) else prayerTimes.dhuhr)
+                setTextViewText(R.id.notif_sunset, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.sunset) else prayerTimes.sunset)
+                setTextViewText(R.id.notif_maghrib, if (isFa) PersianCalendarHelper.toPersianDigits(prayerTimes.maghrib) else prayerTimes.maghrib)
             }
 
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -200,25 +234,48 @@ object PersistentCalendarNotifier {
         }
     }
 
-    private fun formatRemainingText(prayerName: String, remainingMinutes: Int): String {
-        val shortName = when {
-            prayerName.contains("صبح") -> "صبح"
-            prayerName.contains("طلوع") -> "طلوع"
-            prayerName.contains("ظهر") -> "ظهر"
-            prayerName.contains("غروب") -> "غروب"
-            prayerName.contains("مغرب") -> "مغرب"
-            else -> prayerName
-        }
-        val raw = when {
-            remainingMinutes <= 0 -> "هم‌اکنون $shortName"
-            remainingMinutes < 60 -> "$remainingMinutes د تا $shortName"
-            else -> {
-                val h = remainingMinutes / 60
-                val m = remainingMinutes % 60
-                String.format(java.util.Locale.US, "%d:%02d تا %s", h, m, shortName)
+    private fun formatRemainingText(prayerName: String, remainingMinutes: Int, isFa: Boolean): String {
+        val shortName = if (isFa) {
+            when {
+                prayerName.contains("صبح") -> "صبح"
+                prayerName.contains("طلوع") -> "طلوع"
+                prayerName.contains("ظهر") -> "ظهر"
+                prayerName.contains("غروب") -> "غروب"
+                prayerName.contains("مغرب") -> "مغرب"
+                else -> prayerName
+            }
+        } else {
+            when {
+                prayerName.contains("صبح") -> "Fajr"
+                prayerName.contains("طلوع") -> "Sunrise"
+                prayerName.contains("ظهر") -> "Dhuhr"
+                prayerName.contains("غروب") -> "Sunset"
+                prayerName.contains("مغرب") -> "Maghrib"
+                else -> prayerName
             }
         }
-        return PersianCalendarHelper.toPersianDigits(raw)
+        return if (isFa) {
+            val raw = when {
+                remainingMinutes <= 0 -> "هم‌اکنون $shortName"
+                remainingMinutes < 60 -> "$remainingMinutes د تا $shortName"
+                else -> {
+                    val h = remainingMinutes / 60
+                    val m = remainingMinutes % 60
+                    String.format(java.util.Locale.US, "%d:%02d تا %s", h, m, shortName)
+                }
+            }
+            PersianCalendarHelper.toPersianDigits(raw)
+        } else {
+            when {
+                remainingMinutes <= 0 -> "Now: $shortName"
+                remainingMinutes < 60 -> "${remainingMinutes}m to $shortName"
+                else -> {
+                    val h = remainingMinutes / 60
+                    val m = remainingMinutes % 60
+                    String.format(java.util.Locale.US, "%d:%02d to %s", h, m, shortName)
+                }
+            }
+        }
     }
 
     private fun scheduleNextRefresh(
