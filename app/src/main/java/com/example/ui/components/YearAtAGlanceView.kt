@@ -230,7 +230,7 @@ fun YearAtAGlanceView(
                 val occs = PersianOccasionsHelper.getOccasionsForDate(month, day, activeYear)
                     .filter { it.isHoliday }
                 if (occs.isNotEmpty()) {
-                    val jDate = PersianCalendarHelper.jalaliFromParts(activeYear, month, day)
+                    val jDate = JalaliDate(activeYear, month, day)
                     val dow = PersianCalendarHelper.getPersianDayOfWeek(activeYear, month, day)
                     items.add(
                         YearHolidayItem(
