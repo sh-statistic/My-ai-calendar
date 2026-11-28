@@ -30,6 +30,8 @@ object AnnouncementNotifier {
 
     private fun openRequestCodeFor(id: String): Int = 3_000_000 + (id.hashCode() and 0xFFFFF)
 
+    private fun dismissRequestCodeFor(id: String): Int = 4_000_000 + (id.hashCode() and 0xFFFFF)
+
     private fun voteRequestCodeFor(id: String, index: Int): Int =
         5_000_000 + (id.hashCode() and 0xFFFFF) * 4 + index
 
@@ -64,9 +66,22 @@ object AnnouncementNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val dismissIntent = Intent(context, AnnouncementVoteReceiver::class.java).apply {
+            action = AnnouncementVoteReceiver.ACTION_DISMISS
+            putExtra(AnnouncementVoteReceiver.EXTRA_ANN_ID, announcement.id)
+            putExtra(AnnouncementVoteReceiver.EXTRA_ANN_TEXT, announcement.text)
+        }
+        val deletePendingIntent = PendingIntent.getBroadcast(
+            context,
+            dismissRequestCodeFor(announcement.id),
+            dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(if (isFa) "\u200F📣 پیام تازه از برنامه" else "📣 New message from the app")
+            .setSmallIcon(R.drawable.ic_notification_calendar)
+            .setColor(0xFFD97706.toInt())
+            .setContentTitle(if (isFa) "\u200Fپیام برنامه همگام" else "Hamgam App Message")
             .setContentText(rtl(announcement.text))
             .setStyle(NotificationCompat.BigTextStyle().bigText(rtl(announcement.text)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -74,6 +89,7 @@ object AnnouncementNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
+            .setDeleteIntent(deletePendingIntent)
 
         announcement.options.forEachIndexed { index, label ->
             val voteIntent = Intent(context, AnnouncementVoteReceiver::class.java).apply {
