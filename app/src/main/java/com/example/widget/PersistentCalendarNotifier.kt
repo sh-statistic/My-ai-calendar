@@ -165,7 +165,7 @@ object PersistentCalendarNotifier {
 
             val expandedViews = RemoteViews(context.packageName, R.layout.notification_calendar_expanded).apply {
                 setTextViewText(R.id.notif_exp_jalali_date, jalaliTitle)
-                setTextViewText(R.id.notif_exp_sub_info, if (isFa) "$hijriFull  •  ${todayGregorian.day} ${todayGregorian.monthName.take(3)}" else "$hijriFull  •  $gregorianShort")
+                setTextViewText(R.id.notif_exp_sub_info, "$hijriFull  •  $gregorianShort")
                 setTextViewText(R.id.notif_exp_next_prayer, remainingText)
 
                 setTextViewText(R.id.notif_lbl_fajr, if (isFa) "صبح" else "Fajr")
