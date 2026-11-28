@@ -176,6 +176,16 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".feedback.CrashActionReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.feedback.ACTION_SEND_CRASH" />
+                <action android:name="com.example.feedback.ACTION_DISMISS_CRASH" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

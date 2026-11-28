@@ -134,18 +134,6 @@ class MainActivity : ComponentActivity() {
         // بازخوردهای در صف مانده (اگر باشند) با باز شدن برنامه دوباره برای ارسال مسلح می‌شوند
         com.example.feedback.FeedbackOutbox.scheduleFlush(this)
 
-        // ارسال خودکار گزارش خطای فنی: اگر برنامه قبلا خراب شده و کاربر این
-        // قابلیت را خاموش نکرده، گزارش ذخیره‌شده بدون هیچ دخالتی وارد صف
-        // ارسال می‌شود تا با همان مسیر بازخورد به دست توسعه‌دهنده برسد
-        if (com.example.settings.AppPreferences.isAutoCrashReportEnabled(this)) {
-            val appContext = applicationContext
-            Thread {
-                if (com.example.feedback.CrashLogStore.queueStoredReport(appContext)) {
-                    com.example.feedback.FeedbackOutbox.scheduleFlush(appContext)
-                }
-            }.start()
-        }
-
         setContent {
             val isDarkMode by viewModel.isDarkMode.collectAsState()
 
@@ -223,6 +211,66 @@ class MainActivity : ComponentActivity() {
                             com.example.calendar.PersianOccasionsHelper.loadOfficialDataForYear(applicationContext, 1405)
                             com.example.calendar.HijriOffsetManager.init(applicationContext)
                             com.example.widget.PersistentCalendarNotifier.refresh(applicationContext)
+                        }
+
+                        var showCrashConsentDialog by remember {
+                            mutableStateOf(com.example.feedback.CrashLogStore.peek(applicationContext) != null)
+                        }
+                        if (showCrashConsentDialog) {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = {
+                                    showCrashConsentDialog = false
+                                    com.example.feedback.CrashReportPrompt.cancel(applicationContext)
+                                    com.example.feedback.CrashLogStore.discard(applicationContext)
+                                },
+                                title = {
+                                    Text(
+                                        text = if (isRtl) "بسته شدن ناگهانی برنامه" else "App closed unexpectedly",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = if (isRtl) {
+                                            "برنامه در اجرای قبلی با خطا متوقف شد. آیا مایلید گزارش فنی خطا (بدون هیچ اطلاعات شخصی) برای رفع مشکل ارسال شود؟"
+                                        } else {
+                                            "The app stopped unexpectedly last time. Would you like to send the technical crash report (no personal data) to help fix it?"
+                                        }
+                                    )
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            showCrashConsentDialog = false
+                                            com.example.feedback.CrashReportPrompt.cancel(applicationContext)
+                                            val appCtx = applicationContext
+                                            Thread {
+                                                if (com.example.feedback.CrashLogStore.queueStoredReport(appCtx)) {
+                                                    com.example.feedback.FeedbackOutbox.scheduleFlush(appCtx)
+                                                }
+                                            }.start()
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                if (isRtl) "با سپاس، گزارش خطا ارسال می‌شود." else "Thank you, sending crash report.",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    ) {
+                                        Text(if (isRtl) "ارسال گزارش" else "Send report")
+                                    }
+                                },
+                                dismissButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            showCrashConsentDialog = false
+                                            com.example.feedback.CrashReportPrompt.cancel(applicationContext)
+                                            com.example.feedback.CrashLogStore.discard(applicationContext)
+                                        }
+                                    ) {
+                                        Text(if (isRtl) "خیر" else "No")
+                                    }
+                                }
+                            )
                         }
 
                         var selectedTab by remember { mutableIntStateOf(0) }

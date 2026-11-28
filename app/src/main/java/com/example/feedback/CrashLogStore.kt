@@ -70,6 +70,7 @@ object CrashLogStore {
                     throwable
                 )
                 reportFile(appContext).writeText(report)
+                CrashReportPrompt.show(appContext)
             } catch (e: Exception) {
                 // Never let the reporter itself change how the crash ends.
             }
