@@ -81,7 +81,7 @@ object AnnouncementNotifier {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_calendar)
             .setColor(0xFFD97706.toInt())
-            .setContentTitle(if (isFa) "\u200Fپیام برنامه همگام" else "Hamgam App Message")
+            .setContentTitle(if (isFa) "\u200Fپیام از تقویم همگام" else "Message from Hamgam Calendar")
             .setContentText(rtl(announcement.text))
             .setStyle(NotificationCompat.BigTextStyle().bigText(rtl(announcement.text)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
