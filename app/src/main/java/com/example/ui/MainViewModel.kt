@@ -144,21 +144,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val calendarViewMode: StateFlow<CalendarViewMode> = _calendarViewMode.asStateFlow()
 
     fun toggleCalendarViewMode() {
-        val next = if (_calendarViewMode.value == CalendarViewMode.MONTH) CalendarViewMode.WEEK else CalendarViewMode.MONTH
-        lastGridViewMode = next
-        _calendarViewMode.value = next
-        AppPreferences.setCalendarViewMode(getApplication(), next.name)
-    }
-
-    fun toggleYearAtGlance() {
-        if (_calendarViewMode.value == CalendarViewMode.YEAR_AT_GLANCE) {
-            _calendarViewMode.value = lastGridViewMode
-        } else {
-            if (_calendarViewMode.value == CalendarViewMode.MONTH || _calendarViewMode.value == CalendarViewMode.WEEK) {
-                lastGridViewMode = _calendarViewMode.value
-            }
-            _calendarViewMode.value = CalendarViewMode.YEAR_AT_GLANCE
+        val next = when (_calendarViewMode.value) {
+            CalendarViewMode.MONTH -> CalendarViewMode.WEEK
+            CalendarViewMode.WEEK -> CalendarViewMode.YEAR_AT_GLANCE
+            CalendarViewMode.YEAR_AT_GLANCE -> CalendarViewMode.MONTH
         }
+        if (next == CalendarViewMode.MONTH || next == CalendarViewMode.WEEK) {
+            lastGridViewMode = next
+            AppPreferences.setCalendarViewMode(getApplication(), next.name)
+        }
+        _calendarViewMode.value = next
     }
 
     fun exitYearAtGlance() {

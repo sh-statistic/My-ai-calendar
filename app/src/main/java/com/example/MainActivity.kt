@@ -385,30 +385,11 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier.padding(horizontal = 4.dp)
                                             )
 
-                                            // Left side: View Mode Toggle, Year-at-a-Glance & Quick jump to Today
+                                            // Left side: 3-state View Mode Toggle (Month -> Week -> Year at a Glance) & Quick jump to Today
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
-                                                val isYearGlance = calendarViewMode == CalendarViewMode.YEAR_AT_GLANCE
-                                                IconButton(
-                                                    onClick = { viewModel.toggleYearAtGlance() },
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .background(
-                                                            color = if (isYearGlance) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                                            shape = CircleShape
-                                                        )
-                                                        .testTag("top_bar_year_glance_btn")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Visibility,
-                                                        contentDescription = if (isRtl) "در یک نگاه" else "Year at a glance",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                }
-
                                                 IconButton(
                                                     onClick = { viewModel.toggleCalendarViewMode() },
                                                     modifier = Modifier
@@ -416,8 +397,16 @@ class MainActivity : ComponentActivity() {
                                                         .testTag("top_bar_view_mode_toggle_btn")
                                                 ) {
                                                     Icon(
-                                                        imageVector = if (calendarViewMode == CalendarViewMode.MONTH) Icons.Default.Menu else Icons.Default.CalendarMonth,
-                                                        contentDescription = if (calendarViewMode == CalendarViewMode.MONTH) "نمای هفتگی" else "نمای ماهانه",
+                                                        imageVector = when (calendarViewMode) {
+                                                            CalendarViewMode.MONTH -> Icons.Default.Menu
+                                                            CalendarViewMode.WEEK -> Icons.Default.Visibility
+                                                            CalendarViewMode.YEAR_AT_GLANCE -> Icons.Default.CalendarMonth
+                                                        },
+                                                        contentDescription = when (calendarViewMode) {
+                                                            CalendarViewMode.MONTH -> if (isRtl) "نمای هفتگی" else "Weekly view"
+                                                            CalendarViewMode.WEEK -> if (isRtl) "در یک نگاه" else "Year at a glance"
+                                                            CalendarViewMode.YEAR_AT_GLANCE -> if (isRtl) "نمای ماهانه" else "Monthly view"
+                                                        },
                                                         tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(20.dp)
                                                     )
