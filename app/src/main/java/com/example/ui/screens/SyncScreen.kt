@@ -66,6 +66,7 @@ import com.example.sync.NetworkUtils
 import com.example.ui.MainViewModel
 import com.example.ui.components.JsonBackupDialog
 import com.example.ui.components.PairingInfoDialog
+import com.example.ui.rememberAppStrings
 
 @Composable
 fun SyncScreen(
@@ -73,6 +74,7 @@ fun SyncScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = rememberAppStrings()
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
 
     val isServerRunning by viewModel.isServerRunning.collectAsState()
