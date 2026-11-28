@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -334,21 +333,17 @@ fun TasksScreen(
                 }
             }
 
-            // Header 2: Task Status Filters — کادر زرد مجزا و متمایز از کادر بالایی
+            // Header 2: Task Status Filters — کادر زرد بسیار ملایم و بدون حاشیه، متمایز از کادر بالایی
             val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-            val filterCardBg = if (isDarkTheme) Color(0xFF261D12) else Color(0xFFFEF3C7)
-            val filterCardBorder = if (isDarkTheme) Color(0xFFF59E0B).copy(alpha = 0.35f) else Color(0xFFF59E0B).copy(alpha = 0.55f)
-            val progressTrackColor = if (isDarkTheme) Color(0xFF3F2E18) else Color(0xFFFDE68A)
+            val filterCardBg = if (isDarkTheme) Color(0xFF1F1A14) else Color(0xFFFFFBEB)
+            val progressTrackColor = if (isDarkTheme) Color(0xFF2D2418) else Color(0xFFFEF3C7)
             Card(
                 colors = CardDefaults.cardColors(containerColor = filterCardBg),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, filterCardBorder),
+                shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     // Status Filter Chips
                     Row(
                         modifier = Modifier

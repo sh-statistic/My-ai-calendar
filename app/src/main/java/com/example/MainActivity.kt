@@ -510,6 +510,13 @@ class MainActivity : ComponentActivity() {
                                         containerColor = MaterialTheme.colorScheme.surface
                                     )
                                 )
+                            } else {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Spacer(modifier = Modifier.statusBarsPadding())
+                                }
                             }
                         },
                         bottomBar = {
