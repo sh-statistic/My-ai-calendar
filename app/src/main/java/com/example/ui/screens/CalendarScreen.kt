@@ -290,7 +290,22 @@ fun CalendarScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(modifier = Modifier.padding(6.dp)) {
-                        
+                        // Current Viewed Month & Year Title (above the orange Gregorian/Hijri selected-date line)
+                        val (curViewYear, curViewMonth) = calendarPageToJalali(pagerState.currentPage)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "${strings.jalaliMonths[curViewMonth - 1]} ${strings.formatDigits(curViewYear.toString())}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
                         // Selected Date Equivalents (Gregorian & Hijri)
                         val sGregorian = PersianCalendarHelper.jalaliToGregorian(selectedDate.year, selectedDate.month, selectedDate.day)
                         val sHijri = PersianOccasionsHelper.getHijriDate(selectedDate.year, selectedDate.month, selectedDate.day) ?: HijriCalendarUtils.persianToIslamic(selectedDate.year, selectedDate.month, selectedDate.day)

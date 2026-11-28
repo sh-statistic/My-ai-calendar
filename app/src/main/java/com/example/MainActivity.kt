@@ -327,24 +327,14 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            // Center: Clean Month Title & Gregorian Subtitle (Swiped via touch gesture)
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                            // Center: Fixed App Name in Top Bar across both Month & Week calendar views
+                                            Text(
+                                                text = strings.appName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.padding(horizontal = 4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "${strings.jalaliMonths[viewMonth - 1]} ${strings.formatDigits(viewYear.toString())}",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                Text(
-                                                    text = "${firstGDate.monthName} ${firstGDate.day} - ${lastGDate.monthName} ${lastGDate.day}, ${firstGDate.year}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                            )
 
                                             // Left side: View Mode Toggle & Quick jump to Today
                                             Row(
