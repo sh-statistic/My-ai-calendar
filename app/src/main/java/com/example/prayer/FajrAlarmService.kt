@@ -68,10 +68,11 @@ class FajrAlarmService : Service() {
         if (action == ACTION_START_ALARM) {
             val cityName = intent.getStringExtra("cityName") ?: "شهر شما"
             val offsetMinutes = intent.getIntExtra("offsetMinutes", 0)
+            val customRingtoneUri = intent.getStringExtra("ringtoneUri") ?: ""
 
             acquireWakeLock()
             ensureAlarmVolumeIsAdequate()
-            startContinuousRingtone()
+            startContinuousRingtone(customRingtoneUri)
             startContinuousVibration()
 
             val notification = buildAlarmNotification(cityName, offsetMinutes)
@@ -128,7 +129,7 @@ class FajrAlarmService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun startContinuousRingtone() {
+    private fun startContinuousRingtone(customRingtoneUri: String = "") {
         if (mediaPlayer != null || fallbackRingtone != null) return
 
         val audioAttributes = AudioAttributes.Builder()
@@ -137,7 +138,8 @@ class FajrAlarmService : Service() {
             .setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
             .build()
 
-        val alarmUri: Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val alarmUri: Uri? = customRingtoneUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 

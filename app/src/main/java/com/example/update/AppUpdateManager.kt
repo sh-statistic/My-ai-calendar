@@ -17,6 +17,7 @@ import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.example.data.SyncData
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -541,7 +542,105 @@ object AppUpdateManager {
         }
     }
 
-    private val safetyBackupFileNameRegex = Regex("""^MyCalendar_SafetyBackup( \(\d+\))?\.json$""")
+    /**
+     * File-based variant of [performSafetyBackup]: copies an already-written backup file
+     * into the same persistent locations without ever loading its content into memory.
+     * The export pipeline produces a File (not a String) so a media-heavy backup of tens
+     * of megabytes never becomes one giant in-memory String on the UI path, and never
+     * lands in SharedPreferences either. Restore detection still works because
+     * [getLatestSafetyBackup] falls back to the external file and the public Downloads copy.
+     */
+    fun performSafetyBackupFromFile(context: Context, backupFile: File): Boolean {
+        if (!backupFile.exists() || backupFile.length() == 0L) return false
+        val isMeaningful = fileHasMeaningfulBackupContent(backupFile)
+        return try {
+            val isZip = backupFile.name.endsWith(".zip", ignoreCase = true)
+            val extBackupName = if (isZip) "safety_backup.zip" else "safety_backup.json"
+            val publicBackupName = if (isZip) "MyCalendar_SafetyBackup.zip" else "MyCalendar_SafetyBackup.json"
+            val publicBackupMime = if (isZip) "application/zip" else "application/json"
+
+            // 1. Save in app external files directory
+            val extDir = context.getExternalFilesDir(null)
+            if (extDir != null) {
+                val file = File(extDir, extBackupName)
+                if (isMeaningful || !fileHasMeaningfulBackupContent(file)) {
+                    backupFile.inputStream().use { input ->
+                        file.outputStream().use { output -> input.copyTo(output) }
+                    }
+                }
+            }
+
+            // 2. Save in public Downloads directory so it survives app uninstall (only when backup has real data)
+            if (isMeaningful) {
+                try {
+                    val fileName = publicBackupName
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val resolver = context.contentResolver
+                        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                        val projection = arrayOf(MediaStore.Downloads._ID)
+                        val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ?"
+                        val selectionArgs = arrayOf(fileName)
+                        var existingUri: Uri? = null
+                        resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                                existingUri = android.content.ContentUris.withAppendedId(collection, id)
+                            }
+                        }
+                        val targetUri = existingUri ?: run {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                                put(MediaStore.Downloads.MIME_TYPE, publicBackupMime)
+                                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                            }
+                            resolver.insert(collection, values)
+                        }
+                        if (targetUri != null) {
+                            resolver.openOutputStream(targetUri, "wt")?.use { out ->
+                                backupFile.inputStream().use { input -> input.copyTo(out) }
+                            }
+                        } else {
+                            Log.w(TAG, "Failed to create or resolve MediaStore URI for $fileName")
+                        }
+                    } else {
+                        if (!hasStoragePermissionForBackup(context)) {
+                            Log.w(TAG, "WRITE_EXTERNAL_STORAGE permission not granted on API ${Build.VERSION.SDK_INT}; public Downloads write may fail")
+                        }
+                        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        if (downloadsDir.exists() || downloadsDir.mkdirs()) {
+                            val publicFile = File(downloadsDir, fileName)
+                            backupFile.inputStream().use { input ->
+                                publicFile.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error writing safety backup file to Downloads: ${e.message}", e)
+                }
+            }
+
+            Log.i(TAG, "Safety backup (from file) successfully saved! (hasData=$isMeaningful)")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to create safety backup from file: ${e.message}", e)
+            false
+        }
+    }
+
+    private fun fileHasMeaningfulBackupContent(file: File): Boolean {
+        if (!file.exists() || file.length() == 0L) return false
+        if (com.example.data.BackupArchive.isArchive(file)) {
+            return try {
+                val dataJson = file.inputStream().use { com.example.data.BackupArchive.readDataJson(it) }
+                hasMeaningfulBackupContent(dataJson)
+            } catch (_: Exception) { false }
+        }
+        // A backup larger than 2 MB certainly carries real content; never parse it whole here.
+        if (file.length() > 2_000_000L) return true
+        return try { hasMeaningfulBackupContent(file.readText()) } catch (_: Exception) { false }
+    }
+
+    private val safetyBackupFileNameRegex = Regex("""^MyCalendar_SafetyBackup( \(\d+\))?\.(json|zip)$""")
 
     /**
      * Finds every public Downloads safety backup candidate, newest first. Besides the exact
@@ -633,10 +732,101 @@ object AppUpdateManager {
         return try {
             val candidates = findPublicSafetyBackupCandidates(context)
             if (candidates.isEmpty()) return false
-            candidates.none { !readPublicSafetyBackupCandidate(context, it).isNullOrBlank() }
+            candidates.none { candidateYieldsReadableBackup(context, it) }
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun candidateYieldsReadableBackup(context: Context, candidate: Pair<Uri?, File?>): Boolean {
+        val file = materializeCandidate(context, candidate) ?: return false
+        if (com.example.data.BackupArchive.isArchive(file)) {
+            val dataJson = try {
+                file.inputStream().use { com.example.data.BackupArchive.readDataJson(it) }
+            } catch (_: Exception) { null }
+            return hasMeaningfulBackupContent(dataJson)
+        }
+        val text = try { file.readText() } catch (_: Exception) { null }
+        return !text.isNullOrBlank()
+    }
+
+    /** Copies a MediaStore candidate into a plain cache file so it can be parsed as a file. */
+    private fun materializeCandidate(context: Context, candidate: Pair<Uri?, File?>): File? {
+        val (uri, file) = candidate
+        if (file != null) return file
+        if (uri == null) return null
+        return try {
+            val tmp = File(context.cacheDir, "safety_backup_candidate")
+            val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (copied == null) null else tmp
+        } catch (_: Exception) { null }
+    }
+
+    private fun parseSafetyBackupFile(file: File): SyncData? {
+        return try {
+            if (com.example.data.BackupArchive.isArchive(file)) {
+                val archive = file.inputStream().use { com.example.data.BackupArchive.read(it) }
+                if (!hasMeaningfulBackupContent(archive.dataJson)) return null
+                com.example.data.BackupArchive.toSyncData(archive) {
+                    android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)
+                }
+            } else {
+                val text = file.readText()
+                if (!hasMeaningfulBackupContent(text)) null else SyncData.fromJsonString(text)
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /**
+     * Loads the newest meaningful safety backup as a [SyncData], whichever container
+     * it lives in: a ZIP archive (current format) or a plain JSON (older versions).
+     * Sources, in order: the SharedPreferences copy (pre-update backups by older
+     * versions), the app external files dir, then public Downloads, newest first.
+     */
+    fun loadLatestSafetyBackupSyncData(context: Context): SyncData? {
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val fromPrefs = prefs.getString(KEY_SAFETY_BACKUP_JSON, null)
+            if (hasMeaningfulBackupContent(fromPrefs)) {
+                try { return SyncData.fromJsonString(fromPrefs!!) } catch (_: Exception) { }
+            }
+        } catch (_: Exception) { }
+
+        try {
+            val extDir = context.getExternalFilesDir(null)
+            if (extDir != null) {
+                val extCandidates = listOf(File(extDir, "safety_backup.zip"), File(extDir, "safety_backup.json"))
+                    .filter { it.exists() && it.length() > 0 }
+                    .sortedByDescending { it.lastModified() }
+                for (f in extCandidates) {
+                    parseSafetyBackupFile(f)?.let { return it }
+                }
+            }
+        } catch (_: Exception) { }
+
+        for (candidate in findPublicSafetyBackupCandidates(context)) {
+            val file = materializeCandidate(context, candidate) ?: continue
+            parseSafetyBackupFile(file)?.let { return it }
+        }
+        return null
+    }
+
+    /** The newest ZIP safety backup as a plain file (for the dialog's instant restore). */
+    fun latestSafetyBackupArchiveFile(context: Context): File? {
+        try {
+            val extDir = context.getExternalFilesDir(null)
+            if (extDir != null) {
+                val f = File(extDir, "safety_backup.zip")
+                if (f.exists() && f.length() > 0 && com.example.data.BackupArchive.isArchive(f)) return f
+            }
+        } catch (_: Exception) { }
+        for (candidate in findPublicSafetyBackupCandidates(context)) {
+            val file = materializeCandidate(context, candidate) ?: continue
+            if (com.example.data.BackupArchive.isArchive(file)) return file
+        }
+        return null
     }
 
     /**
@@ -918,6 +1108,9 @@ object AppUpdateManager {
                 tempFile.delete()
             }
 
+            // Also save a public copy in Downloads so the APK survives uninstall and can be installed manually
+            copyApkToPublicDownloads(context, targetFile, apkName)
+
             withContext(Dispatchers.Main) {
                 onProgress(1f, targetFile.length(), targetFile.length())
             }
@@ -930,6 +1123,53 @@ object AppUpdateManager {
             try { inputStream?.close() } catch (_: Exception) {}
             try { outputStream?.close() } catch (_: Exception) {}
             connection?.disconnect()
+        }
+    }
+
+    /**
+     * Copies the downloaded update APK into the device's public Downloads folder
+     * so it survives app uninstallation and remains easy for the user to install manually.
+     */
+    private fun copyApkToPublicDownloads(context: Context, apkFile: File, apkName: String) {
+        try {
+            if (!apkFile.exists() || apkFile.length() == 0L) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val projection = arrayOf(MediaStore.Downloads._ID)
+                val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ?"
+                val selectionArgs = arrayOf(apkName)
+                var existingUri: Uri? = null
+                resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                        existingUri = android.content.ContentUris.withAppendedId(collection, id)
+                    }
+                }
+                val targetUri = existingUri ?: run {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, apkName)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    resolver.insert(collection, values)
+                }
+                if (targetUri != null) {
+                    resolver.openOutputStream(targetUri, "wt")?.use { out ->
+                        apkFile.inputStream().use { input -> input.copyTo(out) }
+                    }
+                }
+            } else {
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (downloadsDir.exists() || downloadsDir.mkdirs()) {
+                    val publicFile = File(downloadsDir, apkName)
+                    apkFile.inputStream().use { input ->
+                        publicFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to copy APK to public Downloads: ${e.message}")
         }
     }
 

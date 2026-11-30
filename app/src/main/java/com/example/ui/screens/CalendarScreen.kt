@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
@@ -38,14 +40,15 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -111,7 +114,20 @@ data class RecurringEditData(
     val colorHex: String
 )
 
+// کش کوچک سلول‌های ماه: هنگام ورق‌زدنِ سریع، ماه‌هایی که تازه دیده شده‌اند از صفر ساخته نمی‌شوند
+private val monthCellsCache = object : LinkedHashMap<String, List<DayCellInfo?>>(24, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<DayCellInfo?>>): Boolean = size > 24
+}
+
 fun getMonthGridCells(year: Int, month: Int, occasionsVersion: Int): List<DayCellInfo?> {
+    val cacheKey = "$year-$month-$occasionsVersion"
+    synchronized(monthCellsCache) { monthCellsCache[cacheKey]?.let { return it } }
+    val cells = buildMonthGridCells(year, month)
+    synchronized(monthCellsCache) { monthCellsCache[cacheKey] = cells }
+    return cells
+}
+
+private fun buildMonthGridCells(year: Int, month: Int): List<DayCellInfo?> {
     val daysInMonth = PersianCalendarHelper.getDaysInJalaliMonth(year, month)
     val firstDayOfWeek = PersianCalendarHelper.getPersianDayOfWeek(year, month, 1)
     val list = ArrayList<DayCellInfo?>(42)
@@ -155,6 +171,7 @@ fun jalaliToCalendarPage(year: Int, month: Int): Int {
     return CALENDAR_PAGER_BASE_PAGE + (totalMonths - baseTotalMonths)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CalendarScreen(
     viewModel: MainViewModel,
@@ -171,6 +188,7 @@ fun CalendarScreen(
 
     var showAddEventDialog by remember { mutableStateOf(false) }
     var showAddTaskDialog by remember { mutableStateOf(false) }
+    var showDayAddChooser by remember { mutableStateOf(false) }
     var eventToEdit by remember { mutableStateOf<EventEntity?>(null) }
     var taskToEdit by remember { mutableStateOf<TaskEntity?>(null) }
     var recurringEventToDelete by remember { mutableStateOf<EventEntity?>(null) }
@@ -178,6 +196,7 @@ fun CalendarScreen(
 
     val today = PersianCalendarHelper.getCurrentJalaliDate()
     val occasionsVersion by viewModel.occasionsVersion.collectAsState()
+    val todayNavPulse by viewModel.todayNavPulse.collectAsState()
 
     val initialPage = remember { jalaliToCalendarPage(viewYear, viewMonth) }
     val pagerState = rememberPagerState(
@@ -190,6 +209,19 @@ fun CalendarScreen(
         snapshotFlow { pagerState.settledPage }.collect { page ->
             val (pYear, pMonth) = calendarPageToJalali(page)
             viewModel.setViewYearMonth(pYear, pMonth)
+        }
+    }
+
+    // دکمهٔ «امروز»: با پالس ناوبری هم همیشه عمل می‌کند؛ پرش دور فوری است و پرش نزدیک با انیمیشن
+    LaunchedEffect(todayNavPulse) {
+        if (todayNavPulse > 0) {
+            val targetPage = jalaliToCalendarPage(today.year, today.month)
+            val distance = kotlin.math.abs(targetPage - pagerState.currentPage)
+            if (distance <= 2) {
+                pagerState.animateScrollToPage(targetPage)
+            } else {
+                pagerState.scrollToPage(targetPage)
+            }
         }
     }
 
@@ -209,8 +241,8 @@ fun CalendarScreen(
     val selectedDayOfWeekIdx = PersianCalendarHelper.getPersianDayOfWeek(selectedDate.year, selectedDate.month, selectedDate.day)
     val selectedDayOfWeekName = strings.weekdayNames.getOrElse(selectedDayOfWeekIdx) { "" }
 
-    val selectedDayEvents = events.filter { it.persianDate == selectedDate.formatted }
-    val selectedDayTasks = tasks.filter { it.persianDueDate == selectedDate.formatted }
+    val selectedDayEvents = remember(events, selectedDate) { events.filter { it.persianDate == selectedDate.formatted } }
+    val selectedDayTasks = remember(tasks, selectedDate) { tasks.filter { it.persianDueDate == selectedDate.formatted } }
     val selectedDayOccasions = remember(selectedDate, occasionsVersion) {
         PersianOccasionsHelper.getOccasionsForDate(selectedDate.month, selectedDate.day, selectedDate.year)
     }
@@ -218,7 +250,17 @@ fun CalendarScreen(
         PersianOccasionsHelper.isHoliday(selectedDate.month, selectedDate.day, selectedDate.year)
     }
 
-    if (calendarViewMode == CalendarViewMode.WEEK) {
+    if (calendarViewMode == CalendarViewMode.YEAR_AT_GLANCE) {
+        com.example.ui.components.YearAtAGlanceView(
+            initialYear = viewYear,
+            onSelectDate = { date ->
+                viewModel.setSelectedDate(date)
+                viewModel.setViewYearMonth(date.year, date.month)
+                viewModel.exitYearAtGlance()
+            },
+            modifier = modifier.fillMaxSize()
+        )
+    } else if (calendarViewMode == CalendarViewMode.WEEK) {
         WeeklyNotebookCalendarView(
             viewModel = viewModel,
             onAddEventClick = { date ->
@@ -258,21 +300,64 @@ fun CalendarScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(modifier = Modifier.padding(6.dp)) {
-                        
-                        // Selected Date Equivalents (Gregorian & Hijri)
-                        val sGregorian = PersianCalendarHelper.jalaliToGregorian(selectedDate.year, selectedDate.month, selectedDate.day)
-                        val sHijri = PersianOccasionsHelper.getHijriDate(selectedDate.year, selectedDate.month, selectedDate.day) ?: HijriCalendarUtils.persianToIslamic(selectedDate.year, selectedDate.month, selectedDate.day)
+                        // Current Viewed Month & Year Title (above the orange Gregorian/Hijri selected-date line)
+                        val (curViewYear, curViewMonth) = calendarPageToJalali(pagerState.currentPage)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "${strings.jalaliMonths[curViewMonth - 1]} ${strings.formatDigits(curViewYear.toString())}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        // Selected Date Equivalents when viewing selectedDate's month,
+                        // or Month Range Equivalents when swiping to another month
                         val hijriMonths = listOf("محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه")
-                        val hMonthName = hijriMonths.getOrElse(sHijri.month - 1) { "" }
+                        val isViewingSelectedMonth = (curViewYear == selectedDate.year && curViewMonth == selectedDate.month)
+                        val subHeaderText = if (isViewingSelectedMonth) {
+                            val sGregorian = PersianCalendarHelper.jalaliToGregorian(selectedDate.year, selectedDate.month, selectedDate.day)
+                            val sHijri = PersianOccasionsHelper.getHijriDate(selectedDate.year, selectedDate.month, selectedDate.day)
+                                ?: HijriCalendarUtils.persianToIslamic(selectedDate.year, selectedDate.month, selectedDate.day)
+                            val hMonthName = hijriMonths.getOrElse(sHijri.month - 1) { "" }
+                            "${sGregorian.day} ${sGregorian.monthName} ${sGregorian.year}   ${PersianCalendarHelper.toPersianDigits(sHijri.year.toString())} \u200E$hMonthName\u200E ${PersianCalendarHelper.toPersianDigits(sHijri.day.toString())}"
+                        } else {
+                            val daysInViewedMonth = PersianCalendarHelper.getDaysInJalaliMonth(curViewYear, curViewMonth)
+                            val firstG = PersianCalendarHelper.jalaliToGregorian(curViewYear, curViewMonth, 1)
+                            val lastG = PersianCalendarHelper.jalaliToGregorian(curViewYear, curViewMonth, daysInViewedMonth)
+                            val gRange = if (firstG.year == lastG.year) {
+                                "${firstG.monthName} ${firstG.day} - ${lastG.monthName} ${lastG.day}, ${firstG.year}"
+                            } else {
+                                "${firstG.monthName} ${firstG.day}, ${firstG.year} - ${lastG.monthName} ${lastG.day}, ${lastG.year}"
+                            }
+                            val firstH = PersianOccasionsHelper.getHijriDate(curViewYear, curViewMonth, 1)
+                                ?: HijriCalendarUtils.persianToIslamic(curViewYear, curViewMonth, 1)
+                            val lastH = PersianOccasionsHelper.getHijriDate(curViewYear, curViewMonth, daysInViewedMonth)
+                                ?: HijriCalendarUtils.persianToIslamic(curViewYear, curViewMonth, daysInViewedMonth)
+                            val h1Name = hijriMonths.getOrElse(firstH.month - 1) { "" }
+                            val h2Name = hijriMonths.getOrElse(lastH.month - 1) { "" }
+                            val hRange = if (firstH.month == lastH.month) {
+                                "${PersianCalendarHelper.toPersianDigits(firstH.year.toString())} \u200E$h1Name\u200E"
+                            } else {
+                                "${PersianCalendarHelper.toPersianDigits(firstH.year.toString())} \u200E$h1Name - $h2Name\u200E"
+                            }
+                            "$gRange   •   $hRange"
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = "${sGregorian.day} ${sGregorian.monthName} ${sGregorian.year}   ${PersianCalendarHelper.toPersianDigits(sHijri.year.toString())} \u200E$hMonthName\u200E ${PersianCalendarHelper.toPersianDigits(sHijri.day.toString())}",
+                                text = subHeaderText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
                                 style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
                             )
                         }
@@ -347,6 +432,7 @@ fun CalendarScreen(
                                                     else -> Color.Transparent
                                                 }
 
+                                                val isDarkGrid = MaterialTheme.colorScheme.background.luminance() < 0.5f
                                                 Box(
                                                     modifier = Modifier
                                                         .weight(1f)
@@ -365,9 +451,20 @@ fun CalendarScreen(
                                                                 MaterialTheme.colorScheme.primary,
                                                                 RoundedCornerShape(6.dp)
                                                             )
+                                                            else if (isDarkGrid) Modifier.border(
+                                                                0.6.dp,
+                                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                                                                RoundedCornerShape(6.dp)
+                                                            )
                                                             else Modifier
                                                         )
-                                                        .clickable { viewModel.setSelectedDate(cell.jalaliDate) },
+                                                        .combinedClickable(
+                                                            onClick = { viewModel.setSelectedDate(cell.jalaliDate) },
+                                                            onLongClick = {
+                                                                viewModel.setSelectedDate(cell.jalaliDate)
+                                                                showDayAddChooser = true
+                                                            }
+                                                        ),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Column(
@@ -832,17 +929,6 @@ fun CalendarScreen(
             }
         }
 
-        FloatingActionButton(
-            onClick = { showAddEventDialog = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-                .testTag("fab_add_event")
-        ) {
-            Icon(Icons.Default.Add, contentDescription = strings.addEvent)
-        }
     }
     }
 
@@ -862,6 +948,57 @@ fun CalendarScreen(
                     recurrenceConfig = recurrenceConfig
                 )
                 showAddEventDialog = false
+            }
+        )
+    }
+
+    if (showDayAddChooser) {
+        val isDarkDialog = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val chooserBtnBorder = androidx.compose.foundation.BorderStroke(
+            width = 1.2.dp,
+            color = if (isDarkDialog) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outline
+        )
+        val chooserBtnColors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = if (isDarkDialog) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            else Color.Transparent
+        )
+        AlertDialog(
+            onDismissRequest = { showDayAddChooser = false },
+            title = { Text(strings.addChooserTitle, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showDayAddChooser = false
+                            showAddEventDialog = true
+                        },
+                        border = chooserBtnBorder,
+                        colors = chooserBtnColors,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(strings.newEvent, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showDayAddChooser = false
+                            showAddTaskDialog = true
+                        },
+                        border = chooserBtnBorder,
+                        colors = chooserBtnColors,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(strings.newTask, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDayAddChooser = false }) {
+                    Text(strings.cancel)
+                }
             }
         )
     }

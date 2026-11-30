@@ -19,6 +19,14 @@ class AppRepository(private val database: AppDatabase) {
     fun getEventsByDate(persianDate: String): Flow<List<EventEntity>> =
         eventDao.getEventsByDate(persianDate)
 
+    suspend fun getEventsByRecurrenceId(recurrenceId: String): List<EventEntity> = withContext(Dispatchers.IO) {
+        eventDao.getEventsByRecurrenceId(recurrenceId)
+    }
+
+    suspend fun getEventsByRecurrenceIdFromDate(recurrenceId: String, fromPersianDate: String): List<EventEntity> = withContext(Dispatchers.IO) {
+        eventDao.getEventsByRecurrenceIdFromDate(recurrenceId, fromPersianDate)
+    }
+
     // Events
     suspend fun insertEvent(event: EventEntity) = withContext(Dispatchers.IO) {
         eventDao.insertEvent(event.copy(updatedAt = System.currentTimeMillis()))
@@ -117,6 +125,26 @@ class AppRepository(private val database: AppDatabase) {
 
     suspend fun deleteNote(id: String) = withContext(Dispatchers.IO) {
         noteDao.softDeleteNote(id, System.currentTimeMillis())
+    }
+
+    val archivedNotes: Flow<List<NoteEntity>> = noteDao.getArchivedNotes()
+
+    val trashedNotes: Flow<List<NoteEntity>> = noteDao.getTrashedNotes()
+
+    suspend fun restoreNote(id: String) = withContext(Dispatchers.IO) {
+        noteDao.restoreNote(id, System.currentTimeMillis())
+    }
+
+    suspend fun setNoteArchived(id: String, archived: Boolean) = withContext(Dispatchers.IO) {
+        noteDao.setNoteArchived(id, archived, System.currentTimeMillis())
+    }
+
+    suspend fun hardDeleteNote(id: String) = withContext(Dispatchers.IO) {
+        noteDao.hardDeleteNote(id)
+    }
+
+    suspend fun purgeOldTrashedNotes(cutoff: Long) = withContext(Dispatchers.IO) {
+        noteDao.purgeOldTrashedNotes(cutoff)
     }
 
     // Export local state to SyncData

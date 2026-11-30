@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -119,12 +120,12 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.prayer.PrayerTimesCalculator
 import com.example.sync.NetworkUtils
 import com.example.ui.MainViewModel
 import com.example.ui.components.EditOccasionDialog
 import com.example.ui.components.JsonBackupDialog
 import com.example.ui.components.PairingInfoDialog
+import com.example.ui.components.FeedbackDialog
 import com.example.ui.components.ShareAppDialog
 import com.example.ui.rememberAppStrings
 
@@ -167,7 +168,9 @@ fun SettingsScreen(
     var showPairingDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showShareAppDialog by remember { mutableStateOf(false) }
-    var backupJsonContent by remember { mutableStateOf("") }
+    var showFeedbackDialog by remember { mutableStateOf(false) }
+    var backupExportFile by remember { mutableStateOf<java.io.File?>(null) }
+    var isExportingBackup by remember { mutableStateOf(false) }
     var showFajrCityDialog by remember { mutableStateOf(false) }
     var occasionToEditInSettings by remember { mutableStateOf<com.example.calendar.PersianOccasion?>(null) }
     var customOccasionsVersion by remember { mutableStateOf(0) }
@@ -536,8 +539,22 @@ fun SettingsScreen(
                         )
                     }
                     Row {
-                        TextButton(onClick = { backupJsonContent = ""; showBackupDialog = true }) { Text(strings.importBackup, fontSize = 11.sp) }
-                        TextButton(onClick = { viewModel.exportBackupJson { json -> backupJsonContent = json; showBackupDialog = true } }) { Text(strings.exportBackup, fontSize = 11.sp) }
+                        TextButton(onClick = { backupExportFile = null; showBackupDialog = true }) { Text(strings.importBackup, fontSize = 11.sp) }
+                        TextButton(
+                            enabled = !isExportingBackup,
+                            onClick = {
+                                isExportingBackup = true
+                                viewModel.exportBackupToFile { file ->
+                                    isExportingBackup = false
+                                    if (file != null) {
+                                        backupExportFile = file
+                                        showBackupDialog = true
+                                    } else {
+                                        Toast.makeText(context, if (strings.isFa) "ساخت فایل پشتیبان ناموفق بود" else "Could not create the backup file", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) { Text(if (isExportingBackup) (if (strings.isFa) "در حال ساخت…" else "Working…") else strings.exportBackup, fontSize = 11.sp) }
                     }
                 }
 
@@ -545,9 +562,9 @@ fun SettingsScreen(
 
                 Text(
                     text = if (strings.isFa) {
-                        "📌 پشتیبان خودکار پیش از آپدیت در مسیر Downloads/MyCalendar_SafetyBackup.json ذخیره می‌شود و از دکمه «بازیابی» قابل فراخوانی است."
+                        "📌 پشتیبان خودکار پیش از آپدیت در مسیر Downloads/MyCalendar_SafetyBackup.zip ذخیره می‌شود و از دکمه «ورود» قابل فراخوانی است."
                     } else {
-                        "📌 Pre-update auto-backups are saved at Downloads/MyCalendar_SafetyBackup.json and can be restored anytime via Import."
+                        "📌 Pre-update auto-backups are saved at Downloads/MyCalendar_SafetyBackup.zip and can be restored anytime via Import."
                     },
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
@@ -882,6 +899,28 @@ fun SettingsScreen(
                     )
                 }
 
+                // دکمه ارسال نظر و پیشنهاد به توسعه‌دهنده
+                Button(
+                    onClick = { showFeedbackDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        Icons.Default.Feedback,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.feedbackTitle,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -918,12 +957,49 @@ fun SettingsScreen(
         )
     }
 
+    val backupWork by viewModel.backupWork.collectAsState()
+    val activeBackupWork = backupWork as? MainViewModel.BackupWork.Active
+    if (activeBackupWork != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = {
+                Text(
+                    if (activeBackupWork.isImport) {
+                        if (strings.isFa) "در حال برگردوندن بکاپ" else "Restoring backup"
+                    } else {
+                        if (strings.isFa) "در حال ساخت بکاپ" else "Creating backup"
+                    }
+                )
+            },
+            text = {
+                Column {
+                    val fraction = activeBackupWork.fraction
+                    if (fraction != null) {
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val pctText = "${(fraction * 100).toInt()}%"
+                        Text(if (strings.isFa) PersianCalendarHelper.toPersianDigits(pctText) else pctText, fontSize = 13.sp)
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
     if (showBackupDialog) {
         JsonBackupDialog(
-            jsonString = backupJsonContent,
+            backupFile = backupExportFile,
             onDismiss = { showBackupDialog = false },
             onImport = { json ->
                 viewModel.importBackupJson(json) { success, msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+                showBackupDialog = false
+            },
+            onImportFile = { file ->
+                viewModel.importBackupFile(file) { success, msg ->
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
                 showBackupDialog = false
@@ -933,38 +1009,21 @@ fun SettingsScreen(
 
     if (showFajrCityDialog) {
         val fajrSettings by viewModel.fajrAlarmSettings.collectAsState()
-        val cities = PrayerTimesCalculator.CITIES
         AlertDialog(
             onDismissRequest = { showFajrCityDialog = false },
             title = { Text(strings.selectCityForPrayerTimes, fontWeight = FontWeight.Bold) },
             text = {
-                Column(
+                com.example.ui.components.CityPickerContent(
+                    selectedCityName = fajrSettings.cityName,
+                    onSelectCity = { city ->
+                        viewModel.selectCity(city)
+                        showFajrCityDialog = false
+                    },
+                    isFa = strings.isFa,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    cities.forEach { city ->
-                        val cityName = strings.cityName(city)
-                        Surface(
-                            color = if (fajrSettings.cityName == city.nameFa || fajrSettings.cityName == city.nameEn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.selectCity(city)
-                                    showFajrCityDialog = false
-                                }
-                        ) {
-                            Text(
-                                text = cityName,
-                                modifier = Modifier.padding(10.dp),
-                                fontWeight = if (fajrSettings.cityName == city.nameFa || fajrSettings.cityName == city.nameEn) FontWeight.Bold else FontWeight.Normal,
-                                color = if (fajrSettings.cityName == city.nameFa || fajrSettings.cityName == city.nameEn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
+                        .height(430.dp)
+                )
             },
             confirmButton = {
                 TextButton(onClick = { showFajrCityDialog = false }) { Text(strings.cancel) }
@@ -975,6 +1034,13 @@ fun SettingsScreen(
     if (showShareAppDialog) {
         ShareAppDialog(
             onDismiss = { showShareAppDialog = false }
+        )
+    }
+
+    if (showFeedbackDialog) {
+        FeedbackDialog(
+            strings = strings,
+            onDismiss = { showFeedbackDialog = false }
         )
     }
 }
@@ -1002,6 +1068,28 @@ private fun FajrSmartAlarmCard(
     onOpenCityDialog: () -> Unit
 ) {
     val fajrSettings by viewModel.fajrAlarmSettings.collectAsState()
+    val context = LocalContext.current
+    var showPrayerManagementDialog by remember { mutableStateOf(false) }
+
+    if (showPrayerManagementDialog) {
+        PrayerAlarmsManagementDialog(
+            fajrSettings = fajrSettings,
+            strings = strings,
+            onDismiss = { showPrayerManagementDialog = false },
+            onUpdateSettings = { transform -> viewModel.updatePrayerAlarms(transform) }
+        )
+    }
+
+    val activePrayers = buildList {
+        if (fajrSettings.isEnabled) add(if (strings.isFa) "صبح" else "Fajr")
+        if (fajrSettings.dhuhrEnabled) add(if (strings.isFa) "ظهر" else "Dhuhr")
+        if (fajrSettings.maghribEnabled) add(if (strings.isFa) "مغرب" else "Maghrib")
+    }
+    val statusSummary = if (activePrayers.isEmpty()) {
+        strings.inactiveStatus
+    } else {
+        "${strings.activeStatus}: ${activePrayers.joinToString("، ")} (${fajrSettings.cityName})"
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1011,7 +1099,11 @@ private fun FajrSmartAlarmCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showPrayerManagementDialog = true }
+                    .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1028,23 +1120,32 @@ private fun FajrSmartAlarmCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = strings.smartFajrAlarm,
+                            text = if (strings.isFa) "مدیریت اذان‌ها و اوقات شرعی" else "Prayer Alarms Management",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (fajrSettings.isEnabled) "${strings.activeStatus} (${fajrSettings.cityName})" else strings.inactiveStatus,
+                            text = statusSummary,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (fajrSettings.isEnabled) Color(0xFF15803D) else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (activePrayers.isNotEmpty()) Color(0xFF15803D) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+            }
 
-                Switch(
-                    checked = fajrSettings.isEnabled,
-                    onCheckedChange = { enabled ->
-                        viewModel.updateFajrAlarm(enabled, fajrSettings.offsetMinutesBefore)
-                    }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Button(
+                onClick = { showPrayerManagementDialog = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Alarm, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (strings.isFa) "مدیریت اذان‌های صبح، ظهر و مغرب" else "Manage Fajr, Dhuhr & Maghrib Alarms",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
 
@@ -1065,337 +1166,556 @@ private fun FajrSmartAlarmCard(
                 }
             }
 
-            if (fajrSettings.isEnabled) {
-                Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
-                fun offsetToFraction(offset: Int): Float {
-                    return when {
-                        offset > 0 -> {
-                            val progress = (15 - offset).coerceIn(0, 15) / 15f
-                            0.5f * progress
-                        }
-                        offset < 0 -> {
-                            val progress = (-offset).coerceIn(0, 60) / 60f
-                            0.5f + 0.5f * progress
-                        }
-                        else -> 0.5f
-                    }.coerceIn(0f, 1f)
+            var persistentNotifEnabled by remember {
+                mutableStateOf(com.example.widget.PersistentCalendarNotifier.isEnabled(context))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = if (strings.isFa) "نوار دائمی تاریخ و اوقات شرعی" else "Persistent Date & Prayer Notification",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (strings.isFa) "نمایش همیشگی تاریخ و اذان بعدی در بالای گوشی (نوار اعلان)" else "Always show today's date & next prayer time in notification shade",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+                Switch(
+                    checked = persistentNotifEnabled,
+                    onCheckedChange = { enabled ->
+                        persistentNotifEnabled = enabled
+                        com.example.widget.PersistentCalendarNotifier.setEnabled(context, enabled)
+                    }
+                )
+            }
+        }
+    }
+}
 
-                fun fractionToOffset(fraction: Float): Int {
-                    val f = fraction.coerceIn(0f, 1f)
-                    return if (f <= 0.5f) {
-                        val progress = f / 0.5f
-                        (15f * (1f - progress)).roundToInt().coerceIn(0, 15)
-                    } else {
-                        val progress = (f - 0.5f) / 0.5f
-                        -((60f * progress).roundToInt().coerceIn(0, 60))
+@Composable
+private fun PrayerAlarmsManagementDialog(
+    fajrSettings: com.example.prayer.FajrAlarmSettings,
+    strings: com.example.ui.AppStrings,
+    onDismiss: () -> Unit,
+    onUpdateSettings: ((com.example.prayer.FajrAlarmSettings) -> com.example.prayer.FajrAlarmSettings) -> Unit
+) {
+    val context = LocalContext.current
+    var pickingForPrayer by remember { mutableStateOf<String?>(null) }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val uri: android.net.Uri? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+            } else {
+                result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            val uriStr = uri?.toString() ?: ""
+            val title = if (uri != null) {
+                android.media.RingtoneManager.getRingtone(context, uri)?.getTitle(context) ?: "زنگ انتخاب‌شده"
+            } else {
+                ""
+            }
+            when (pickingForPrayer) {
+                "fajr" -> onUpdateSettings { it.copy(fajrRingtoneUri = uriStr, fajrRingtoneTitle = title) }
+                "dhuhr" -> onUpdateSettings { it.copy(dhuhrRingtoneUri = uriStr, dhuhrRingtoneTitle = title) }
+                "maghrib" -> onUpdateSettings { it.copy(maghribRingtoneUri = uriStr, maghribRingtoneTitle = title) }
+            }
+        }
+        pickingForPrayer = null
+    }
+
+    fun launchRingtonePicker(prayerKey: String, currentUri: String, prayerTitle: String) {
+        pickingForPrayer = prayerKey
+        val intent = android.content.Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALL)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "انتخاب زنگ $prayerTitle")
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            if (currentUri.isNotBlank()) {
+                putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, android.net.Uri.parse(currentUri))
+            }
+        }
+        ringtonePickerLauncher.launch(intent)
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides if (strings.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .heightIn(max = 680.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Alarm, contentDescription = null, tint = Color(0xFFF59E0B))
+                            Text(
+                                text = if (strings.isFa) "مدیریت یادآوری اذان‌ها" else "Prayer Alarms",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text(if (strings.isFa) "بستن" else "Close", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PrayerAlarmConfigCard(
+                            title = if (strings.isFa) "اذان صبح" else "Fajr Prayer",
+                            enabled = fajrSettings.isEnabled,
+                            offsetMinutes = fajrSettings.offsetMinutesBefore.coerceIn(-30, 30),
+                            mode = fajrSettings.fajrMode,
+                            ringtoneTitle = fajrSettings.fajrRingtoneTitle,
+                            isFa = strings.isFa,
+                            onToggle = { enabled -> onUpdateSettings { it.copy(isEnabled = enabled) } },
+                            onOffsetChange = { offset -> onUpdateSettings { it.copy(offsetMinutesBefore = offset) } },
+                            onModeChange = { newMode -> onUpdateSettings { it.copy(fajrMode = newMode) } },
+                            onPickRingtone = { launchRingtonePicker("fajr", fajrSettings.fajrRingtoneUri, "اذان صبح") },
+                            onResetRingtone = { onUpdateSettings { it.copy(fajrRingtoneUri = "", fajrRingtoneTitle = "") } }
+                        )
+
+                        PrayerAlarmConfigCard(
+                            title = if (strings.isFa) "اذان ظهر" else "Dhuhr Prayer",
+                            enabled = fajrSettings.dhuhrEnabled,
+                            offsetMinutes = fajrSettings.dhuhrOffsetMinutes.coerceIn(-30, 30),
+                            mode = fajrSettings.dhuhrMode,
+                            ringtoneTitle = fajrSettings.dhuhrRingtoneTitle,
+                            isFa = strings.isFa,
+                            onToggle = { enabled -> onUpdateSettings { it.copy(dhuhrEnabled = enabled) } },
+                            onOffsetChange = { offset -> onUpdateSettings { it.copy(dhuhrOffsetMinutes = offset) } },
+                            onModeChange = { newMode -> onUpdateSettings { it.copy(dhuhrMode = newMode) } },
+                            onPickRingtone = { launchRingtonePicker("dhuhr", fajrSettings.dhuhrRingtoneUri, "اذان ظهر") },
+                            onResetRingtone = { onUpdateSettings { it.copy(dhuhrRingtoneUri = "", dhuhrRingtoneTitle = "") } }
+                        )
+
+                        PrayerAlarmConfigCard(
+                            title = if (strings.isFa) "اذان مغرب" else "Maghrib Prayer",
+                            enabled = fajrSettings.maghribEnabled,
+                            offsetMinutes = fajrSettings.maghribOffsetMinutes.coerceIn(-30, 30),
+                            mode = fajrSettings.maghribMode,
+                            ringtoneTitle = fajrSettings.maghribRingtoneTitle,
+                            isFa = strings.isFa,
+                            onToggle = { enabled -> onUpdateSettings { it.copy(maghribEnabled = enabled) } },
+                            onOffsetChange = { offset -> onUpdateSettings { it.copy(maghribOffsetMinutes = offset) } },
+                            onModeChange = { newMode -> onUpdateSettings { it.copy(maghribMode = newMode) } },
+                            onPickRingtone = { launchRingtonePicker("maghrib", fajrSettings.maghribRingtoneUri, "اذان مغرب") },
+                            onResetRingtone = { onUpdateSettings { it.copy(maghribRingtoneUri = "", maghribRingtoneTitle = "") } }
+                        )
                     }
                 }
+            }
+        }
+    }
+}
 
+@Composable
+private fun PrayerAlarmConfigCard(
+    title: String,
+    enabled: Boolean,
+    offsetMinutes: Int,
+    mode: String,
+    ringtoneTitle: String,
+    isFa: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onOffsetChange: (Int) -> Unit,
+    onModeChange: (String) -> Unit,
+    onPickRingtone: () -> Unit,
+    onResetRingtone: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Switch(checked = enabled, onCheckedChange = onToggle)
+            }
+
+            if (enabled) {
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val trackInactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                val density = LocalDensity.current
+                val thumbRadiusDp = 9.dp
+                fun offsetToFraction(off: Int): Float = ((30 - off) / 60f).coerceIn(0f, 1f)
+                fun fractionToOffset(frac: Float): Int = (30 - (frac * 60f).roundToInt()).coerceIn(-30, 30)
+
+                var previewOffset by remember(offsetMinutes) { mutableIntStateOf(offsetMinutes.coerceIn(-30, 30)) }
+                var sliderFraction by remember(offsetMinutes) { mutableFloatStateOf(offsetToFraction(offsetMinutes.coerceIn(-30, 30))) }
                 var isDragging by remember { mutableStateOf(false) }
-                var previewOffsetMinutes by remember {
-                    mutableIntStateOf(fajrSettings.offsetMinutesBefore)
-                }
-                var sliderFraction by remember {
-                    mutableFloatStateOf(offsetToFraction(fajrSettings.offsetMinutesBefore))
-                }
 
-                LaunchedEffect(fajrSettings.offsetMinutesBefore) {
-                    if (!isDragging && previewOffsetMinutes != fajrSettings.offsetMinutesBefore) {
-                        previewOffsetMinutes = fajrSettings.offsetMinutesBefore
-                        sliderFraction = offsetToFraction(fajrSettings.offsetMinutesBefore)
+                LaunchedEffect(offsetMinutes) {
+                    val clamped = offsetMinutes.coerceIn(-30, 30)
+                    if (!isDragging && previewOffset != clamped) {
+                        previewOffset = clamped
+                        sliderFraction = offsetToFraction(clamped)
                     }
                 }
 
-                val labelText = when {
-                    previewOffsetMinutes > 0 -> {
-                        val digits = if (strings.isFa) PersianCalendarHelper.toPersianDigits(previewOffsetMinutes.toString()) else previewOffsetMinutes.toString()
-                        if (strings.isFa) "$digits دقیقه قبل از اذان" else "$digits min before Fajr"
+                val offsetLabel = when {
+                    previewOffset > 0 -> {
+                        val digits = if (isFa) PersianCalendarHelper.toPersianDigits(previewOffset.toString()) else previewOffset.toString()
+                        if (isFa) "$digits دقیقه قبل از اذان" else "$digits min before prayer"
                     }
-                    previewOffsetMinutes < 0 -> {
-                        val after = -previewOffsetMinutes
-                        val digits = if (strings.isFa) PersianCalendarHelper.toPersianDigits(after.toString()) else after.toString()
-                        if (strings.isFa) "$digits دقیقه بعد از اذان" else "$digits min after Fajr"
+                    previewOffset < 0 -> {
+                        val after = -previewOffset
+                        val digits = if (isFa) PersianCalendarHelper.toPersianDigits(after.toString()) else after.toString()
+                        if (isFa) "$digits دقیقه بعد از اذان" else "$digits min after prayer"
                     }
-                    else -> {
-                        if (strings.isFa) "همزمان با اذان" else "At Fajr"
-                    }
+                    else -> if (isFa) "همزمان با اذان" else "At prayer time"
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = labelText,
+                    text = offsetLabel,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp)
+                        .padding(bottom = 4.dp)
                 )
 
+                // جهت اسلایدر و دکمه‌های سریع چپ‌به‌راست ثابت می‌ماند تا (-) سمت چپ (قبل) و (+) سمت راست (بعد) باشد
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val trackInactiveColor = MaterialTheme.colorScheme.surfaceVariant
-                    val trackActiveColor = primaryColor
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        val canDecrease = previewOffsetMinutes < 15
-                        Box(
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
                             modifier = Modifier
-                                .size(34.dp)
-                                .border(
-                                    width = 1.2.dp,
-                                    color = if (canDecrease) primaryColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    shape = CircleShape
-                                )
-                                .clip(CircleShape)
-                                .clickable(enabled = canDecrease) {
-                                    val newOffset = (previewOffsetMinutes + 1).coerceAtMost(15)
-                                    if (newOffset != fajrSettings.offsetMinutesBefore) {
-                                        previewOffsetMinutes = newOffset
-                                        sliderFraction = offsetToFraction(newOffset)
-                                        viewModel.updateFajrAlarm(true, newOffset)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Remove,
-                                contentDescription = "کاهش زمان",
-                                tint = if (canDecrease) primaryColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
+                            val canMoveEarlier = previewOffset < 30
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .border(
+                                        width = 1.2.dp,
+                                        color = if (canMoveEarlier) primaryColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        shape = CircleShape
+                                    )
+                                    .clip(CircleShape)
+                                    .clickable(enabled = canMoveEarlier) {
+                                        val newOffset = (previewOffset + 1).coerceAtMost(30)
+                                        previewOffset = newOffset
+                                        sliderFraction = offsetToFraction(newOffset)
+                                        onOffsetChange(newOffset)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Remove,
+                                    contentDescription = "زودتر (قبل از اذان)",
+                                    tint = if (canMoveEarlier) primaryColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
 
-                        val density = LocalDensity.current
-                        val thumbRadiusDp = 9.dp
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .padding(horizontal = 10.dp)
+                                    .pointerInput(density) {
+                                        val thumbRadiusPx = with(density) { thumbRadiusDp.toPx() }
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val availableWidth = (size.width - thumbRadiusPx * 2).coerceAtLeast(1f)
+                                            val touchX = (down.position.x - thumbRadiusPx).coerceIn(0f, availableWidth)
+                                            val initialFraction = touchX / availableWidth
+                                            sliderFraction = initialFraction
+                                            previewOffset = fractionToOffset(initialFraction)
+                                            isDragging = true
+                                            down.consume()
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .padding(horizontal = 10.dp)
-                                .pointerInput(density) {
-                                    val thumbRadiusPx = with(density) { thumbRadiusDp.toPx() }
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        val availableWidth = (size.width - thumbRadiusPx * 2).coerceAtLeast(1f)
-                                        val touchX = (down.position.x - thumbRadiusPx).coerceIn(0f, availableWidth)
-                                        val initialFraction = touchX / availableWidth
-                                        sliderFraction = initialFraction
-                                        previewOffsetMinutes = fractionToOffset(initialFraction)
-                                        isDragging = true
-                                        down.consume()
-
-                                        val pointerId = down.id
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                            if (change.pressed) {
-                                                val currentX = (change.position.x - thumbRadiusPx).coerceIn(0f, availableWidth)
-                                                val fraction = currentX / availableWidth
-                                                sliderFraction = fraction
-                                                previewOffsetMinutes = fractionToOffset(fraction)
-                                                change.consume()
-                                            } else {
-                                                change.consume()
-                                                break
+                                            val pointerId = down.id
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                                if (change.pressed) {
+                                                    val currentX = (change.position.x - thumbRadiusPx).coerceIn(0f, availableWidth)
+                                                    val fraction = currentX / availableWidth
+                                                    sliderFraction = fraction
+                                                    previewOffset = fractionToOffset(fraction)
+                                                    change.consume()
+                                                } else {
+                                                    change.consume()
+                                                    break
+                                                }
+                                            }
+                                            isDragging = false
+                                            val finalOffset = fractionToOffset(sliderFraction)
+                                            previewOffset = finalOffset
+                                            sliderFraction = offsetToFraction(finalOffset)
+                                            if (finalOffset != offsetMinutes) {
+                                                onOffsetChange(finalOffset)
                                             }
                                         }
-                                        isDragging = false
-                                        val finalOffset = fractionToOffset(sliderFraction)
-                                        previewOffsetMinutes = finalOffset
-                                        if (finalOffset != fajrSettings.offsetMinutesBefore) {
-                                            viewModel.updateFajrAlarm(true, finalOffset)
-                                        }
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(36.dp)
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                val trackH = 6.dp.toPx()
-                                val trackY = (size.height - trackH) / 2f
-                                val radius = trackH / 2f
-                                val thumbRadiusPx = thumbRadiusDp.toPx()
-                                val availableWidth = size.width - thumbRadiusPx * 2
-                                val thumbCenterXPx = thumbRadiusPx + (availableWidth * sliderFraction.coerceIn(0f, 1f))
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(36.dp)
+                                ) {
+                                    val trackH = 6.dp.toPx()
+                                    val trackY = (size.height - trackH) / 2f
+                                    val radius = trackH / 2f
+                                    val thumbRadiusPx = thumbRadiusDp.toPx()
+                                    val availableW = (size.width - thumbRadiusPx * 2).coerceAtLeast(1f)
+                                    val thumbCenterXPx = thumbRadiusPx + (sliderFraction.coerceIn(0f, 1f) * availableW)
 
-                                drawRoundRect(
-                                    color = trackInactiveColor,
-                                    topLeft = Offset(0f, trackY),
-                                    size = Size(size.width, trackH),
-                                    cornerRadius = CornerRadius(radius, radius)
-                                )
-
-                                if (thumbCenterXPx > 0f) {
                                     drawRoundRect(
-                                        color = trackActiveColor,
+                                        color = trackInactiveColor,
                                         topLeft = Offset(0f, trackY),
-                                        size = Size(thumbCenterXPx.coerceAtMost(size.width), trackH),
+                                        size = Size(size.width, trackH),
                                         cornerRadius = CornerRadius(radius, radius)
                                     )
+                                    if (thumbCenterXPx > 0f) {
+                                        drawRoundRect(
+                                            color = primaryColor,
+                                            topLeft = Offset(0f, trackY),
+                                            size = Size(thumbCenterXPx.coerceAtMost(size.width), trackH),
+                                            cornerRadius = CornerRadius(radius, radius)
+                                        )
+                                    }
+                                    drawCircle(
+                                        color = Color.White,
+                                        radius = thumbRadiusPx,
+                                        center = Offset(thumbCenterXPx, size.height / 2f)
+                                    )
+                                    drawCircle(
+                                        color = primaryColor,
+                                        radius = thumbRadiusPx - 2.5.dp.toPx(),
+                                        center = Offset(thumbCenterXPx, size.height / 2f)
+                                    )
                                 }
+                            }
 
-                                drawCircle(
-                                    color = Color.White,
-                                    radius = thumbRadiusPx,
-                                    center = Offset(thumbCenterXPx, size.height / 2f)
-                                )
-                                drawCircle(
-                                    color = primaryColor,
-                                    radius = thumbRadiusPx - 2.5.dp.toPx(),
-                                    center = Offset(thumbCenterXPx, size.height / 2f)
+                            val canMoveLater = previewOffset > -30
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .border(
+                                        width = 1.2.dp,
+                                        color = if (canMoveLater) primaryColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        shape = CircleShape
+                                    )
+                                    .clip(CircleShape)
+                                    .clickable(enabled = canMoveLater) {
+                                        val newOffset = (previewOffset - 1).coerceAtLeast(-30)
+                                        previewOffset = newOffset
+                                        sliderFraction = offsetToFraction(newOffset)
+                                        onOffsetChange(newOffset)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "دیرتر (بعد از اذان)",
+                                    tint = if (canMoveLater) primaryColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
 
-                        val canIncrease = previewOffsetMinutes > -60
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(34.dp)
-                                .border(
-                                    width = 1.2.dp,
-                                    color = if (canIncrease) primaryColor.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    shape = CircleShape
-                                )
-                                .clip(CircleShape)
-                                .clickable(enabled = canIncrease) {
-                                    val newOffset = (previewOffsetMinutes - 1).coerceAtLeast(-60)
-                                    if (newOffset != fajrSettings.offsetMinutesBefore) {
-                                        previewOffsetMinutes = newOffset
-                                        sliderFraction = offsetToFraction(newOffset)
-                                        viewModel.updateFajrAlarm(true, newOffset)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "افزایش زمان",
-                                tint = if (canIncrease) primaryColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                                modifier = Modifier.size(17.dp)
-                            )
+                            val quickPresets = if (isFa) {
+                                listOf(30 to "۳۰ دقیقه قبل", 0 to "همزمان با اذان", -30 to "۳۰ دقیقه بعد")
+                            } else {
+                                listOf(30 to "30m before", 0 to "At prayer", -30 to "30m after")
+                            }
+                            quickPresets.forEach { (valMin, label) ->
+                                val isSel = previewOffset == valMin
+                                Surface(
+                                    onClick = {
+                                        previewOffset = valMin
+                                        sliderFraction = offsetToFraction(valMin)
+                                        onOffsetChange(valMin)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = if (isSel) BorderStroke(1.2.dp, primaryColor) else null,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 10.dp, horizontal = 2.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CompositionLocalProvider(LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    textDirection = if (isFa) TextDirection.Rtl else TextDirection.Ltr
+                                                ),
+                                                fontSize = 11.sp,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSel) primaryColor else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                PrayerModeRow(
+                    label = if (isFa) "نحوه نمایش:" else "Alert style:",
+                    mode = mode,
+                    isFa = isFa,
+                    onModeChange = onModeChange
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isFa) "صدای زنگ هشدار:" else "Alarm Sound:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = ringtoneTitle.ifBlank { if (isFa) "زنگ پیش‌فرض گوشی" else "Default" },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (ringtoneTitle.isNotBlank()) {
+                            TextButton(onClick = onResetRingtone) {
+                                Text(if (isFa) "پیش‌فرض" else "Default", fontSize = 11.sp)
+                            }
+                        }
+                        OutlinedButton(onClick = onPickRingtone) {
+                            Text(if (isFa) "انتخاب از گوشی" else "Choose", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrayerModeRow(
+    label: String,
+    mode: String,
+    isFa: Boolean,
+    onModeChange: (String) -> Unit
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val options = listOf(
+                    com.example.prayer.FajrAlarmSettings.MODE_FULLSCREEN to (if (isFa) "تمام‌صفحه (زنگ)" else "Full-screen"),
+                    com.example.prayer.FajrAlarmSettings.MODE_NOTIFICATION to (if (isFa) "نوتیف ساده" else "Simple Notif")
+                )
+                options.forEach { (optionMode, optionLabel) ->
+                    val isSelected = mode == optionMode
+                    Surface(
+                        onClick = { onModeChange(optionMode) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.2.dp else 0.8.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        val isStartSelected = previewOffsetMinutes == 15
-                        Surface(
-                            onClick = {
-                                if (previewOffsetMinutes != 15) {
-                                    previewOffsetMinutes = 15
-                                    sliderFraction = 0f
-                                    viewModel.updateFajrAlarm(true, 15)
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isStartSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            border = if (isStartSelected) BorderStroke(1.2.dp, primaryColor) else null,
-                            modifier = Modifier.weight(1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp, horizontal = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CompositionLocalProvider(LocalLayoutDirection provides if (strings.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                                    Text(
-                                        text = if (strings.isFa) "۱۵ دقیقه قبل" else "15m before",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            textDirection = if (strings.isFa) TextDirection.Rtl else TextDirection.Ltr
-                                        ),
-                                        fontWeight = if (isStartSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isStartSelected) primaryColor else MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-
-                        val isSimultaneousSelected = previewOffsetMinutes == 0
-                        Surface(
-                            onClick = {
-                                if (previewOffsetMinutes != 0) {
-                                    previewOffsetMinutes = 0
-                                    sliderFraction = 0.5f
-                                    viewModel.updateFajrAlarm(true, 0)
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSimultaneousSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            border = if (isSimultaneousSelected) BorderStroke(1.2.dp, primaryColor) else null,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp, horizontal = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CompositionLocalProvider(LocalLayoutDirection provides if (strings.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                                    Text(
-                                        text = if (strings.isFa) "همزمان با اذان" else "At Fajr",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            textDirection = if (strings.isFa) TextDirection.Rtl else TextDirection.Ltr
-                                        ),
-                                        fontWeight = if (isSimultaneousSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSimultaneousSelected) primaryColor else MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-
-                        val isEndSelected = previewOffsetMinutes == -60
-                        Surface(
-                            onClick = {
-                                if (previewOffsetMinutes != -60) {
-                                    previewOffsetMinutes = -60
-                                    sliderFraction = 1f
-                                    viewModel.updateFajrAlarm(true, -60)
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isEndSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            border = if (isEndSelected) BorderStroke(1.2.dp, primaryColor) else null,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp, horizontal = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CompositionLocalProvider(LocalLayoutDirection provides if (strings.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                                    Text(
-                                        text = if (strings.isFa) "۱ ساعت بعد" else "1h after",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            textDirection = if (strings.isFa) TextDirection.Rtl else TextDirection.Ltr
-                                        ),
-                                        fontWeight = if (isEndSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isEndSelected) primaryColor else MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
+                            Text(
+                                text = optionLabel,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
@@ -1466,7 +1786,7 @@ private fun ActivityAndSyncLogsCard(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = log.source,
+                                        text = com.example.data.AppLogger.localizeSource(log.source, strings.isFa),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (log.isSuccess) Color(0xFF0369A1) else Color(0xFFDC2626),
@@ -1476,7 +1796,7 @@ private fun ActivityAndSyncLogsCard(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = log.details,
+                                        text = com.example.data.AppLogger.localizeDetails(log.details, strings.isFa),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -1484,7 +1804,9 @@ private fun ActivityAndSyncLogsCard(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = formatLogTime(log.timestamp),
+                                        text = if (strings.isFa) formatLogTime(log.timestamp) else com.example.data.AppLogger.toLatinDigits(
+                                            java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US).format(java.util.Date(log.timestamp))
+                                        ),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1502,7 +1824,7 @@ private fun ActivityAndSyncLogsCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = log,
+                                text = com.example.data.AppLogger.localizeDetails(log, strings.isFa),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

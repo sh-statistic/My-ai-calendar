@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
@@ -51,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -69,7 +72,8 @@ import com.example.ui.rememberAppStrings
 @Composable
 fun TasksScreen(
     viewModel: MainViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenAiChat: () -> Unit = {}
 ) {
     val tasks by viewModel.activeTasks.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
@@ -140,7 +144,7 @@ fun TasksScreen(
         ) {
             // Header 1: Time scope & Interactive Calendar Date Bar
             Surface(
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -329,9 +333,12 @@ fun TasksScreen(
                 }
             }
 
-            // Header 2: Task Status Filters (Distinct from time scope)
+            // Header 2: Task Status Filters — کادر زرد بسیار ملایم و بدون حاشیه، متمایز از کادر بالایی
+            val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val filterCardBg = if (isDarkTheme) Color(0xFF1F1A14) else Color(0xFFFFFBEB)
+            val progressTrackColor = if (isDarkTheme) Color(0xFF2D2418) else Color(0xFFFEF3C7)
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = filterCardBg),
                 shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -374,7 +381,7 @@ fun TasksScreen(
                             .fillMaxWidth()
                             .height(4.dp),
                         color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        trackColor = progressTrackColor
                     )
                 }
             }
@@ -438,10 +445,23 @@ fun TasksScreen(
                             onDelete = { viewModel.deleteTask(task.id) }
                         )
                     }
+
+                    // دکمهٔ افزودن وظیفه با همان استایل دکمهٔ وسط صفحه، زیر آخرین وظیفهٔ ثبت‌شده
+                    item {
+                        OutlinedButton(
+                            onClick = { showAddTaskDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = strings.addTask, fontSize = 11.sp)
+                        }
+                    }
                 }
             }
         }
 
+        // دکمهٔ شناور گوشهٔ صفحه: افزودن وظیفه (+)
         FloatingActionButton(
             onClick = { showAddTaskDialog = true },
             containerColor = MaterialTheme.colorScheme.primary,

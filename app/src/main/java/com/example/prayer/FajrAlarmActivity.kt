@@ -67,6 +67,7 @@ class FajrAlarmActivity : ComponentActivity() {
 
         val cityName = intent.getStringExtra("cityName") ?: "شهر شما"
         val offsetMinutes = intent.getIntExtra("offsetMinutes", 0)
+        val prayerTitle = intent.getStringExtra("prayerTitle") ?: "اذان صبح"
 
         setContent {
             MyApplicationTheme(darkTheme = true) {
@@ -74,6 +75,7 @@ class FajrAlarmActivity : ComponentActivity() {
                     FajrAlarmScreen(
                         cityName = cityName,
                         offsetMinutes = offsetMinutes,
+                        prayerTitle = prayerTitle,
                         onDismiss = {
                             FajrAlarmService.stopAlarm(this)
                             finish()
@@ -106,6 +108,7 @@ class FajrAlarmActivity : ComponentActivity() {
 fun FajrAlarmScreen(
     cityName: String,
     offsetMinutes: Int,
+    prayerTitle: String = "اذان صبح",
     onDismiss: () -> Unit
 ) {
     var currentTimeString by remember { mutableStateOf(getCurrentTimeString()) }
@@ -159,7 +162,7 @@ fun FajrAlarmScreen(
                     modifier = Modifier.padding(bottom = 12.dp)
                 ) {
                     Text(
-                        text = "بیدارباش هوشمند اذان صبح",
+                        text = "بیدارباش و یادآوری $prayerTitle",
                         color = Color(0xFFFBBF24),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,

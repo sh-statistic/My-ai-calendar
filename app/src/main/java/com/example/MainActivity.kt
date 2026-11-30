@@ -1,7 +1,10 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Checklist
@@ -57,6 +61,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.CompositionLocalProvider
@@ -81,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import com.example.calendar.PersianCalendarHelper
 import com.example.settings.AppPreferences
 import com.example.ui.MainViewModel
+import com.example.ui.NoteEditorRequest
 import com.example.ui.CalendarViewMode
 import com.example.ui.LocalAppLanguage
 import com.example.ui.rememberAppStrings
@@ -112,9 +123,17 @@ class MainActivity : ComponentActivity() {
         )
 
         handleIntentForUpdate(intent)
+        handleOpenNoteIntent(intent)
 
         // راه‌اندازی استعلام خودکار و دوره‌ای پس‌زمینه با WorkManager حتی در صورت بسته بودن برنامه
         com.example.update.UpdateWorkScheduler.schedulePeriodicCheck(this)
+
+        // اعلان‌های تعاملی سازنده: بررسی دوره‌ای و یک بررسی فوری هنگام باز شدن برنامه
+        com.example.announce.AnnouncementScheduler.schedulePeriodicCheck(this)
+        com.example.announce.AnnouncementScheduler.enqueueImmediateCheck(this)
+
+        // بازخوردهای در صف مانده (اگر باشند) با باز شدن برنامه دوباره برای ارسال مسلح می‌شوند
+        com.example.feedback.FeedbackOutbox.scheduleFlush(this)
 
         setContent {
             val isDarkMode by viewModel.isDarkMode.collectAsState()
@@ -167,7 +186,11 @@ class MainActivity : ComponentActivity() {
                         // Request notification permission on Android 13+ (TIRAMISU)
                         val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                             contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-                            onResult = { /* granted or denied handled gracefully */ }
+                            onResult = { granted ->
+                                if (granted) {
+                                    com.example.widget.PersistentCalendarNotifier.refresh(context)
+                                }
+                            }
                         )
 
                         // Request storage permission for safety backup on Android 6-9 (API 23-28)
@@ -188,9 +211,76 @@ class MainActivity : ComponentActivity() {
                             }
                             com.example.calendar.PersianOccasionsHelper.loadOfficialDataForYear(applicationContext, 1405)
                             com.example.calendar.HijriOffsetManager.init(applicationContext)
+                            com.example.widget.PersistentCalendarNotifier.refresh(applicationContext)
+                        }
+
+                        var showCrashConsentDialog by remember {
+                            mutableStateOf(com.example.feedback.CrashLogStore.peek(applicationContext) != null)
+                        }
+                        if (showCrashConsentDialog) {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = {
+                                    showCrashConsentDialog = false
+                                    com.example.feedback.CrashReportPrompt.cancel(applicationContext)
+                                    com.example.feedback.CrashLogStore.discard(applicationContext)
+                                },
+                                title = {
+                                    Text(
+                                        text = if (isRtl) "بسته شدن ناگهانی برنامه" else "App closed unexpectedly",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = if (isRtl) {
+                                            "برنامه در اجرای قبلی با خطا متوقف شد. آیا مایلید گزارش فنی خطا (بدون هیچ اطلاعات شخصی) برای رفع مشکل ارسال شود؟"
+                                        } else {
+                                            "The app stopped unexpectedly last time. Would you like to send the technical crash report (no personal data) to help fix it?"
+                                        }
+                                    )
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            showCrashConsentDialog = false
+                                            com.example.feedback.CrashReportPrompt.cancel(applicationContext)
+                                            val appCtx = applicationContext
+                                            Thread {
+                                                if (com.example.feedback.CrashLogStore.queueStoredReport(appCtx)) {
+                                                    com.example.feedback.FeedbackOutbox.scheduleFlush(appCtx)
+                                                }
+                                            }.start()
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                if (isRtl) "با سپاس، گزارش خطا ارسال می‌شود." else "Thank you, sending crash report.",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    ) {
+                                        Text(if (isRtl) "ارسال گزارش" else "Send report")
+                                    }
+                                },
+                                dismissButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            showCrashConsentDialog = false
+                                            com.example.feedback.CrashReportPrompt.cancel(applicationContext)
+                                            com.example.feedback.CrashLogStore.discard(applicationContext)
+                                        }
+                                    ) {
+                                        Text(if (isRtl) "خیر" else "No")
+                                    }
+                                }
+                            )
                         }
 
                         var selectedTab by remember { mutableIntStateOf(0) }
+                        val openNoteRequest by viewModel.openNoteRequest.collectAsState()
+                        LaunchedEffect(openNoteRequest) {
+                            if (openNoteRequest != null) {
+                                selectedTab = 2
+                            }
+                        }
                         val todayJalali = remember { PersianCalendarHelper.getCurrentJalaliDate() }
                         val selectedDate by viewModel.selectedDate.collectAsState()
                         val viewYear by viewModel.currentViewYear.collectAsState()
@@ -228,6 +318,8 @@ class MainActivity : ComponentActivity() {
                         BackHandler(enabled = selectedTab != 0) {
                             selectedTab = 0
                         }
+
+                        // اشتراک از برنامه‌های دیگر دیگر اینجا نمی‌آید؛ روی صفحهٔ شفاف ShareNoteActivity باز می‌شود
 
                         Scaffold(
                         modifier = Modifier.fillMaxSize(),
@@ -284,26 +376,16 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            // Center: Clean Month Title & Gregorian Subtitle (Swiped via touch gesture)
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                            // Center: Fixed App Name in Top Bar across both Month & Week calendar views
+                                            Text(
+                                                text = strings.appName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.padding(horizontal = 4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "${strings.jalaliMonths[viewMonth - 1]} ${strings.formatDigits(viewYear.toString())}",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                Text(
-                                                    text = "${firstGDate.monthName} ${firstGDate.day} - ${lastGDate.monthName} ${lastGDate.day}, ${firstGDate.year}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                            )
 
-                                            // Left side: View Mode Toggle & Quick jump to Today
+                                            // Left side: 3-state View Mode Toggle (Month -> Week -> Year at a Glance) & Quick jump to Today
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -315,8 +397,16 @@ class MainActivity : ComponentActivity() {
                                                         .testTag("top_bar_view_mode_toggle_btn")
                                                 ) {
                                                     Icon(
-                                                        imageVector = if (calendarViewMode == CalendarViewMode.MONTH) Icons.Default.Menu else Icons.Default.CalendarMonth,
-                                                        contentDescription = if (calendarViewMode == CalendarViewMode.MONTH) "نمای هفتگی" else "نمای ماهانه",
+                                                        imageVector = when (calendarViewMode) {
+                                                            CalendarViewMode.MONTH -> Icons.Default.Menu
+                                                            CalendarViewMode.WEEK -> Icons.Default.Visibility
+                                                            CalendarViewMode.YEAR_AT_GLANCE -> Icons.Default.CalendarMonth
+                                                        },
+                                                        contentDescription = when (calendarViewMode) {
+                                                            CalendarViewMode.MONTH -> if (isRtl) "نمای هفتگی" else "Weekly view"
+                                                            CalendarViewMode.WEEK -> if (isRtl) "در یک نگاه" else "Year at a glance"
+                                                            CalendarViewMode.YEAR_AT_GLANCE -> if (isRtl) "نمای ماهانه" else "Monthly view"
+                                                        },
                                                         tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(20.dp)
                                                     )
@@ -326,7 +416,10 @@ class MainActivity : ComponentActivity() {
                                                     color = todayBtnContainerColor,
                                                     shape = RoundedCornerShape(12.dp),
                                                     modifier = Modifier
-                                                        .clickable { viewModel.setToday() }
+                                                        .clickable {
+                                                            viewModel.exitYearAtGlance()
+                                                            viewModel.setToday()
+                                                        }
                                                         .testTag("btn_quick_today")
                                                 ) {
                                                     Row(
@@ -352,8 +445,9 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                            } else {
-                                // Standard Compact Header for Secondary Screens (Tasks, Notes, Sync, Settings, Chat)
+                            } else if (selectedTab != 2 && selectedTab != 1) {
+                                // Standard Compact Header for Secondary Screens (Tasks, Sync, Settings, Chat)
+                                // تب‌های یادداشت‌ها و وظایف هدر جدا ندارند؛ عنوانشان در ناوبری پایین هست و بالای خود صفحه‌اند
                                 CenterAlignedTopAppBar(
                                     title = {
                                         if (selectedTab == 3) {
@@ -405,6 +499,13 @@ class MainActivity : ComponentActivity() {
                                         containerColor = MaterialTheme.colorScheme.surface
                                     )
                                 )
+                            } else {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Spacer(modifier = Modifier.statusBarsPadding())
+                                }
                             }
                         },
                         bottomBar = {
@@ -485,13 +586,96 @@ class MainActivity : ComponentActivity() {
                         ) { tab ->
                             when (tab) {
                                 0 -> CalendarScreen(viewModel = viewModel, modifier = Modifier.fillMaxSize())
-                                1 -> TasksScreen(viewModel = viewModel)
-                                2 -> NotesScreen(viewModel = viewModel)
+                                1 -> TasksScreen(viewModel = viewModel, onOpenAiChat = { selectedTab = 5 })
+                                2 -> NotesScreen(viewModel = viewModel, onOpenAiChat = { selectedTab = 5 })
                                 3 -> LifeGridScreen(viewModel = viewModel)
                                 4 -> SettingsScreen(viewModel = viewModel)
                                 5 -> ChatScreen(viewModel = viewModel)
                             }
                         }
+                    }
+
+                    // ویرایشگر یادداشت روی خود پنجرهٔ اصلی باز می‌شود، نه در یک پنجرهٔ دیالوگ جدا؛
+                    // پنجرهٔ اصلی در فایل برنامه روی کوچک‌شدن با صفحه‌کلید تنظیم است و نوار ابزار ویرایشگر همیشه ته صفحه می‌چسبد
+                    val noteEditorRequest by viewModel.noteEditorRequest.collectAsState()
+                    val editorNotes by viewModel.activeNotes.collectAsState()
+                    val editorExistingTags = remember(editorNotes) {
+                        editorNotes.flatMap { it.tag.split(",").map { t -> t.trim() } }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                    }
+                    when (val req = noteEditorRequest) {
+                        NoteEditorRequest.Add -> {
+                            com.example.ui.components.AddNoteDialog(
+                                onDismiss = { viewModel.closeNoteEditor() },
+                                onConfirm = { title, content, colorHex, tag, isPinned, imagePath, checklistJson, audioPath, reminderAt, blocksJson ->
+                                    viewModel.addNote(
+                                        title, content, colorHex,
+                                        isPinned = isPinned, tag = tag, imagePath = imagePath,
+                                        checklistJson = checklistJson, audioPath = audioPath, reminderAt = reminderAt,
+                                        blocksJson = blocksJson
+                                    )
+                                    viewModel.closeNoteEditor()
+                                },
+                                existingTags = editorExistingTags
+                            )
+                        }
+                        is NoteEditorRequest.Edit -> {
+                            val editorArchivedNotes by viewModel.archivedNotes.collectAsState()
+                            var noteSnapshot by remember(req.noteId) { mutableStateOf<com.example.data.NoteEntity?>(null) }
+                            LaunchedEffect(req.noteId, editorNotes, editorArchivedNotes) {
+                                if (noteSnapshot == null) {
+                                    noteSnapshot = editorNotes.firstOrNull { it.id == req.noteId }
+                                        ?: editorArchivedNotes.firstOrNull { it.id == req.noteId }
+                                }
+                            }
+                            val frozenNote = noteSnapshot
+                            if (frozenNote != null) {
+                                com.example.ui.components.EditNoteDialog(
+                                    initialNote = frozenNote,
+                                    onDismiss = { viewModel.closeNoteEditor() },
+                                    onConfirm = { title, content, colorHex, isPinned, drawingPath, tag, imagePath, checklistJson, audioPath, reminderAt, blocksJson ->
+                                        viewModel.updateNote(
+                                            frozenNote.copy(
+                                                title = title,
+                                                content = content,
+                                                colorHex = colorHex,
+                                                isPinned = isPinned,
+                                                drawingPath = drawingPath,
+                                                tag = tag,
+                                                imagePath = imagePath,
+                                                checklistJson = checklistJson,
+                                                audioPath = audioPath,
+                                                reminderAt = reminderAt,
+                                                blocksJson = blocksJson,
+                                                updatedAt = System.currentTimeMillis()
+                                            )
+                                        )
+                                        viewModel.closeNoteEditor()
+                                    },
+                                    onAutosave = { title, content, colorHex, isPinned, drawingPath, tag, imagePath, checklistJson, audioPath, reminderAt, blocksJson ->
+                                        viewModel.updateNote(
+                                            frozenNote.copy(
+                                                title = title,
+                                                content = content,
+                                                colorHex = colorHex,
+                                                isPinned = isPinned,
+                                                drawingPath = drawingPath,
+                                                tag = tag,
+                                                imagePath = imagePath,
+                                                checklistJson = checklistJson,
+                                                audioPath = audioPath,
+                                                reminderAt = reminderAt,
+                                                blocksJson = blocksJson,
+                                                updatedAt = System.currentTimeMillis()
+                                            )
+                                        )
+                                    },
+                                    existingTags = editorExistingTags
+                                )
+                            }
+                        }
+                        null -> {}
                     }
 
                     // In-App Update Dialog with Automatic Safety Backup
@@ -516,30 +700,11 @@ class MainActivity : ComponentActivity() {
                         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
                     ) { uri ->
                         if (uri != null) {
-                            try {
-                                val jsonText = context.contentResolver.openInputStream(uri)
-                                    ?.bufferedReader()
-                                    ?.use { it.readText() }
-                                if (!jsonText.isNullOrBlank()) {
-                                    viewModel.importBackupJson(jsonText) { ok, msg ->
-                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                        if (ok) {
-                                            viewModel.dismissExternalBackupPrompt()
-                                        }
-                                    }
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        if (isRtl) "فایل انتخاب‌شده خالی است" else "Selected file is empty",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                            viewModel.importBackupUri(context, uri) { ok, msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                if (ok) {
+                                    viewModel.dismissExternalBackupPrompt()
                                 }
-                            } catch (e: Exception) {
-                                Toast.makeText(
-                                    context,
-                                    if (isRtl) "خطا در خواندن فایل: ${e.localizedMessage}" else "Error reading file: ${e.localizedMessage}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
                             }
                         }
                     }
@@ -567,9 +732,9 @@ class MainActivity : ComponentActivity() {
                             text = {
                                 Text(
                                     text = if (isRtl) {
-                                        "به نظر می‌رسد برنامه حذف و مجدداً نصب شده است.\n\nیک فایل پشتیبان خودکار (MyCalendar_SafetyBackup.json) در پوشه Downloads گوشی شما شناسایی شد؛ اما به دلیل محدودیت امنیتی اندروید پس از نصب مجدد، نیاز است فایل را یک بار انتخاب کنید تا تمام رویدادها، کارها و یادداشت‌هایتان بازیابی شوند."
+                                        "به نظر می‌رسد برنامه حذف و مجدداً نصب شده است.\n\nیک فایل پشتیبان خودکار (MyCalendar_SafetyBackup) در پوشه Downloads گوشی شما شناسایی شد؛ اما به دلیل محدودیت امنیتی اندروید پس از نصب مجدد، نیاز است فایل را یک بار انتخاب کنید تا تمام رویدادها، کارها و یادداشت‌هایتان بازیابی شوند."
                                     } else {
-                                        "It looks like the app was reinstalled.\n\nAn automatic backup file (MyCalendar_SafetyBackup.json) was detected in your Downloads folder. Due to Android security restrictions after reinstallation, please select the file once from Downloads to restore all your events, tasks, and notes."
+                                        "It looks like the app was reinstalled.\n\nAn automatic backup file (MyCalendar_SafetyBackup) was detected in your Downloads folder. Due to Android security restrictions after reinstallation, please select the file once from Downloads to restore all your events, tasks, and notes."
                                     },
                                     fontSize = 13.sp,
                                     lineHeight = 20.sp
@@ -722,17 +887,127 @@ class MainActivity : ComponentActivity() {
         // الزام ۵: بررسی خودکار داشتن مجوز نصب در onResume و اجرای درجا و خودکار نصب بدون نیاز به کلیک مجدد
         viewModel.checkAndResumePendingInstall(this)
         viewModel.checkMementoMonthAndYearStatus()
+        com.example.widget.PersistentCalendarNotifier.refresh(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntentForUpdate(intent)
+        handleOpenNoteIntent(intent)
+    }
+
+    private fun handleOpenNoteIntent(intent: Intent?) {
+        val noteId = intent?.getStringExtra(
+            com.example.alarm.NoteReminderReceiver.EXTRA_OPEN_NOTE_ID
+        ) ?: return
+        viewModel.requestOpenNote(noteId)
     }
 
     private fun handleIntentForUpdate(intent: Intent?) {
         if (intent?.getBooleanExtra(com.example.update.UpdateReminderReceiver.EXTRA_FROM_UPDATE_REMINDER, false) == true) {
             viewModel.handleUpdateNotificationClick(this)
+        }
+    }
+}
+
+// کارت ذخیرهٔ سریع برای اشتراک از برنامه‌های دیگر (به سبک گوگل کیپ):
+// کوچک و مستقیم، بدون باز شدن صفحه‌های برنامه
+@Composable
+fun QuickShareNoteDialog(
+    seed: MainViewModel.SharedNoteSeed,
+    isFa: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (title: String, content: String, tag: String, imagePath: String?) -> Unit
+) {
+    var title by remember(seed) { mutableStateOf(seed.title) }
+    var content by remember(seed) { mutableStateOf(seed.content) }
+    var tag by remember(seed) { mutableStateOf("") }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (isFa) "ذخیره در یادداشت‌ها" else "Save to notes",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = null)
+                    }
+                }
+                if (!seed.imagePath.isNullOrBlank()) {
+                    val bmp = remember(seed.imagePath) {
+                        try {
+                            val f = java.io.File(seed.imagePath!!)
+                            if (f.exists()) {
+                                android.graphics.BitmapFactory.decodeFile(seed.imagePath)?.asImageBitmap()
+                            } else {
+                                null
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(if (isFa) "عنوان" else "Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    label = { Text(if (isFa) "متن" else "Text") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = tag,
+                    onValueChange = { tag = it },
+                    label = { Text(if (isFa) "برچسب (اختیاری)" else "Tag (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                        Text(if (isFa) "بی‌خیال" else "Cancel")
+                    }
+                    Button(
+                        onClick = { onSave(title.trim(), content.trim(), tag.trim(), seed.imagePath) },
+                        enabled = title.isNotBlank() || content.isNotBlank() || !seed.imagePath.isNullOrBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (isFa) "ذخیره" else "Save")
+                    }
+                }
+            }
         }
     }
 }

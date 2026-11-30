@@ -57,7 +57,7 @@ import kotlinx.coroutines.Job
 import java.util.UUID
 
 enum class CalendarViewMode {
-    MONTH, WEEK
+    MONTH, WEEK, YEAR_AT_GLANCE
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -78,6 +78,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val activeNotes: StateFlow<List<NoteEntity>> = repository.allActiveNotes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val archivedNotes: StateFlow<List<NoteEntity>> = repository.archivedNotes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val trashedNotes: StateFlow<List<NoteEntity>> = repository.trashedNotes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // درخواست باز کردن یک یادداشت مشخص (مثلاً از لمس اعلان یادآور)
+    private val _openNoteRequest = MutableStateFlow<String?>(null)
+    val openNoteRequest: StateFlow<String?> = _openNoteRequest.asStateFlow()
+
+    fun requestOpenNote(id: String) {
+        _openNoteRequest.value = id
+    }
+
+    fun consumeOpenNoteRequest() {
+        _openNoteRequest.value = null
+    }
+
+    // ویرایشگر یادداشت روی پنجرهٔ اصلی باز می‌شود، نه در دیالوگ جدا؛ پنجرهٔ اصلی با صفحه‌کلید درست کوچک می‌شود
+    private val _noteEditorRequest = MutableStateFlow<NoteEditorRequest?>(null)
+    val noteEditorRequest: StateFlow<NoteEditorRequest?> = _noteEditorRequest.asStateFlow()
+
+    fun openNoteEditor(request: NoteEditorRequest) {
+        _noteEditorRequest.value = request
+    }
+
+    fun closeNoteEditor() {
+        _noteEditorRequest.value = null
+    }
+
     val syncLogs: StateFlow<List<SyncLogEntity>> = repository.recentSyncLogs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -88,6 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppLanguage(lang: String) {
         AppPreferences.setAppLanguage(getApplication(), lang)
         _appLanguage.value = lang
+        com.example.widget.PersistentCalendarNotifier.refresh(getApplication())
     }
 
     // Dark Mode Theme State
@@ -105,27 +136,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppPreferences.setDarkMode(getApplication(), enabled)
     }
 
-    // Calendar View Mode (MONTH vs WEEK)
-    private val _calendarViewMode = MutableStateFlow(
+    // Calendar View Mode (MONTH vs WEEK vs YEAR_AT_GLANCE)
+    private var lastGridViewMode: CalendarViewMode =
         if (AppPreferences.getCalendarViewMode(application) == "WEEK") CalendarViewMode.WEEK else CalendarViewMode.MONTH
-    )
+
+    private val _calendarViewMode = MutableStateFlow(lastGridViewMode)
     val calendarViewMode: StateFlow<CalendarViewMode> = _calendarViewMode.asStateFlow()
 
     fun toggleCalendarViewMode() {
-        val next = if (_calendarViewMode.value == CalendarViewMode.MONTH) CalendarViewMode.WEEK else CalendarViewMode.MONTH
+        val next = when (_calendarViewMode.value) {
+            CalendarViewMode.MONTH -> CalendarViewMode.WEEK
+            CalendarViewMode.WEEK -> CalendarViewMode.YEAR_AT_GLANCE
+            CalendarViewMode.YEAR_AT_GLANCE -> CalendarViewMode.MONTH
+        }
+        if (next == CalendarViewMode.MONTH || next == CalendarViewMode.WEEK) {
+            lastGridViewMode = next
+            AppPreferences.setCalendarViewMode(getApplication(), next.name)
+        }
         _calendarViewMode.value = next
-        AppPreferences.setCalendarViewMode(getApplication(), next.name)
+    }
+
+    fun exitYearAtGlance() {
+        if (_calendarViewMode.value == CalendarViewMode.YEAR_AT_GLANCE) {
+            _calendarViewMode.value = lastGridViewMode
+        }
     }
 
     fun setCalendarViewMode(mode: CalendarViewMode) {
+        if (mode == CalendarViewMode.MONTH || mode == CalendarViewMode.WEEK) {
+            lastGridViewMode = mode
+            AppPreferences.setCalendarViewMode(getApplication(), mode.name)
+        }
         _calendarViewMode.value = mode
-        AppPreferences.setCalendarViewMode(getApplication(), mode.name)
     }
 
     // Calendar State
     private val todayJalali = PersianCalendarHelper.getCurrentJalaliDate()
     private val _selectedDate = MutableStateFlow(todayJalali)
     val selectedDate: StateFlow<JalaliDate> = _selectedDate.asStateFlow()
+
+    // پالس ناوبری «امروز»: با هر بار فشردن دکمهٔ امروز یکی زیاد می‌شود؛ نماهای تقویم به این پالس گوش می‌دهند تا
+    // حتی وقتی تاریخ انتخابی از قبل «امروز» است (مثلاً کاربر فقط با سوایپ هفته‌ها را عوض کرده) باز هم به امروز بپرند.
+    private val _todayNavPulse = MutableStateFlow(0)
+    val todayNavPulse: StateFlow<Int> = _todayNavPulse.asStateFlow()
 
     private val _currentViewYear = MutableStateFlow(todayJalali.year)
     val currentViewYear: StateFlow<Int> = _currentViewYear.asStateFlow()
@@ -370,6 +423,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var fajrAlarmJob: Job? = null
 
+    fun updatePrayerAlarms(transform: (FajrAlarmSettings) -> FajrAlarmSettings) {
+        val current = transform(_fajrAlarmSettings.value).copy(cityName = _selectedCity.value.nameFa)
+        _fajrAlarmSettings.value = current
+        fajrAlarmJob?.cancel()
+        fajrAlarmJob = viewModelScope.launch(Dispatchers.IO) {
+            FajrAlarmManager.saveSettings(getApplication(), current)
+        }
+    }
+
     fun updateFajrAlarm(isEnabled: Boolean, offsetMinutes: Int) {
         val prev = _fajrAlarmSettings.value
         if (prev.isEnabled == isEnabled && prev.offsetMinutesBefore == offsetMinutes) {
@@ -417,6 +479,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setToday() {
         val today = PersianCalendarHelper.getCurrentJalaliDate()
+        _todayNavPulse.value += 1
         _selectedDate.value = today
         _currentViewYear.value = today.year
         _currentViewMonth.value = today.month
@@ -654,6 +717,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else if (nlpResult is com.example.chat.OfflineNLPProcessor.NLPResult.AddEvent) {
             viewModelScope.launch(Dispatchers.IO) {
                 repository.insertEvent(nlpResult.event)
+                EventAlarmScheduler.scheduleEventAlarm(getApplication(), nlpResult.event)
                 val updatedList = _chatMessages.value.toMutableList()
                 updatedList.add(
                     ChatMessage(
@@ -817,17 +881,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startPrayerCountdownTicker() {
         viewModelScope.launch(Dispatchers.Default) {
             var lastRecordedDay = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+            var lastRecordedMinute = -1
             while (isActive) {
-                // هماهنگ‌سازی دقیق با شروع هر دقیقه ساعت سیستم
-                val millisToNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
-                delay(maxOf(1_000L, millisToNextMinute))
-                val currentDay = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
+                val now = Calendar.getInstance()
+                val currentDay = now.get(Calendar.DAY_OF_YEAR)
+                val currentMinute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
                 if (currentDay != lastRecordedDay) {
                     lastRecordedDay = currentDay
                     _prayerTimes.value = calculateCurrentPrayerTimes()
                     checkMementoMonthAndYearStatus()
                 }
-                _nextPrayerInfo.value = calculateNextPrayerInfo()
+                if (currentMinute != lastRecordedMinute || currentDay != lastRecordedDay) {
+                    lastRecordedMinute = currentMinute
+                    _nextPrayerInfo.value = calculateNextPrayerInfo()
+                }
+                // حداکثر ۱۵ ثانیه صبر می‌کنیم تا پس از خروج از حالت خواب گوشی، شمارنده سریع هماهنگ شود
+                val millisToNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
+                delay(minOf(15_000L, maxOf(1_000L, millisToNextMinute)))
             }
         }
     }
@@ -942,6 +1012,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (!alreadyExists) {
                         repository.insertEvent(event)
+                        EventAlarmScheduler.scheduleEventAlarm(getApplication(), event)
                         existing.add(event)
                         added++
                     }
@@ -1069,7 +1140,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             viewModelScope.launch {
                 repository.insertEvents(eventsList)
-                eventsList.firstOrNull()?.let {
+                // Every occurrence row needs its own alarm; scheduling only the
+                // first row leaves all later occurrences silent.
+                eventsList.forEach {
                     EventAlarmScheduler.scheduleEventAlarm(getApplication(), it)
                 }
                 logMessage("رویداد تکرارشونده (${effectiveConfig.getSummaryText(true)}) با موفقیت ثبت شد (${eventsList.size} نوبت): $title")
@@ -1094,6 +1167,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteRecurringEventsFromDate(recurrenceId: String, fromPersianDate: String) {
         viewModelScope.launch {
+            // Cancel the alarms of the affected rows first, or they ring as ghosts.
+            repository.getEventsByRecurrenceIdFromDate(recurrenceId, fromPersianDate).forEach {
+                EventAlarmScheduler.cancelEventAlarm(getApplication(), it.id)
+            }
             repository.deleteRecurringEventsFromDate(recurrenceId, fromPersianDate)
             logMessage("رویدادهای تکرارشونده از تاریخ $fromPersianDate به بعد حذف شدند")
         }
@@ -1101,6 +1178,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteAllRecurringEvents(recurrenceId: String) {
         viewModelScope.launch {
+            repository.getEventsByRecurrenceId(recurrenceId).forEach {
+                EventAlarmScheduler.cancelEventAlarm(getApplication(), it.id)
+            }
             repository.deleteAllRecurringEvents(recurrenceId)
             logMessage("تمام تکرارهای این رویداد حذف شدند")
         }
@@ -1117,6 +1197,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         colorHex: String
     ) {
         viewModelScope.launch {
+            // Reschedule: cancel the old alarms, update, then arm the new ones.
+            repository.getEventsByRecurrenceIdFromDate(recurrenceId, fromPersianDate).forEach {
+                EventAlarmScheduler.cancelEventAlarm(getApplication(), it.id)
+            }
             repository.updateRecurringEventsFromDate(
                 recurrenceId = recurrenceId,
                 fromPersianDate = fromPersianDate,
@@ -1127,6 +1211,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 category = category,
                 colorHex = colorHex
             )
+            repository.getEventsByRecurrenceIdFromDate(recurrenceId, fromPersianDate).forEach {
+                EventAlarmScheduler.scheduleEventAlarm(getApplication(), it)
+            }
             logMessage("رویدادهای تکرارشونده از تاریخ $fromPersianDate به بعد به‌روزرسانی شدند")
         }
     }
@@ -1141,6 +1228,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         colorHex: String
     ) {
         viewModelScope.launch {
+            repository.getEventsByRecurrenceId(recurrenceId).forEach {
+                EventAlarmScheduler.cancelEventAlarm(getApplication(), it.id)
+            }
             repository.updateAllRecurringEvents(
                 recurrenceId = recurrenceId,
                 title = title,
@@ -1150,6 +1240,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 category = category,
                 colorHex = colorHex
             )
+            repository.getEventsByRecurrenceId(recurrenceId).forEach {
+                EventAlarmScheduler.scheduleEventAlarm(getApplication(), it)
+            }
             logMessage("تمام تکرارهای این رویداد به‌روزرسانی شدند")
         }
     }
@@ -1199,13 +1292,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Note Actions
+    data class SharedNoteSeed(
+        val title: String = "",
+        val content: String = "",
+        val imagePath: String? = null
+    )
+
+    private val _sharedNoteSeed = MutableStateFlow<SharedNoteSeed?>(null)
+    val sharedNoteSeed: StateFlow<SharedNoteSeed?> = _sharedNoteSeed
+
+    fun onSharedContentReceived(seed: SharedNoteSeed) {
+        _sharedNoteSeed.value = seed
+    }
+
+    fun consumeSharedNoteSeed() {
+        _sharedNoteSeed.value = null
+    }
+
     fun addNote(
         title: String,
         content: String,
         colorHex: String,
         isPinned: Boolean = false,
         drawingPath: String? = null,
-        tag: String = ""
+        tag: String = "",
+        imagePath: String? = null,
+        checklistJson: String = "",
+        audioPath: String? = null,
+        reminderAt: Long = 0,
+        blocksJson: String = ""
     ) {
         val note = NoteEntity(
             title = title.ifBlank { if (drawingPath != null) "طرح وایت‌برد" else "یادداشت جدید" },
@@ -1214,10 +1329,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             colorHex = colorHex,
             isPinned = isPinned,
             drawingPath = drawingPath,
-            tag = tag
+            tag = tag,
+            imagePath = imagePath,
+            audioPath = audioPath,
+            checklistJson = checklistJson,
+            reminderAt = reminderAt,
+            blocksJson = blocksJson
         )
         viewModelScope.launch {
             repository.insertNote(note)
+            if (reminderAt > System.currentTimeMillis()) {
+                com.example.alarm.NoteReminderScheduler.scheduleNoteReminder(getApplication(), note)
+            }
             logMessage("یادداشت ذخیره شد: ${note.title}")
         }
     }
@@ -1225,74 +1348,352 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateNote(note: NoteEntity) {
         viewModelScope.launch {
             repository.updateNote(note)
+            val app = getApplication<Application>()
+            if (note.reminderAt > System.currentTimeMillis() && !note.isDeleted && !note.isArchived) {
+                com.example.alarm.NoteReminderScheduler.scheduleNoteReminder(app, note)
+            } else {
+                com.example.alarm.NoteReminderScheduler.cancelNoteReminder(app, note.id)
+            }
         }
     }
 
+    fun duplicateNote(note: NoteEntity) {
+        viewModelScope.launch {
+            fun copyAttachmentFile(srcPath: String?, newPrefix: String, ext: String): String? {
+                if (srcPath.isNullOrBlank()) return srcPath
+                return try {
+                    val srcFile = File(srcPath)
+                    if (!srcFile.exists()) return srcPath
+                    val parent = srcFile.parentFile ?: return srcPath
+                    val dstFile = File(parent, newPrefix + java.util.UUID.randomUUID().toString() + ext)
+                    srcFile.copyTo(dstFile, overwrite = true)
+                    dstFile.absolutePath
+                } catch (_: Exception) {
+                    srcPath
+                }
+            }
+            var newDrawingPath = note.drawingPath
+            val srcPath = note.drawingPath
+            if (!srcPath.isNullOrBlank()) {
+                try {
+                    val srcFile = File(srcPath)
+                    if (srcFile.exists()) {
+                        val newName = "drawing_" + java.util.UUID.randomUUID().toString() + ".png"
+                        val dstFile = File(srcFile.parentFile, newName)
+                        srcFile.copyTo(dstFile, overwrite = true)
+                        val srcJson = File(srcPath.replace(".png", ".json"))
+                        if (srcJson.exists()) {
+                            srcJson.copyTo(File(dstFile.absolutePath.replace(".png", ".json")), overwrite = true)
+                        }
+                        newDrawingPath = dstFile.absolutePath
+                    }
+                } catch (_: Exception) {
+                    newDrawingPath = srcPath
+                }
+            }
+            // بلوک‌های درون‌خطی: فایل هر عکس/نقاشی جدا کپی و نشانی‌ها در blocksJson بازنویسی می‌شوند
+            var newBlocksJson = ""
+            var blockDrawingPath: String? = null
+            var blockImagePath: String? = null
+            var blockAudioPath: String? = null
+            if (note.blocksJson.isNotBlank()) {
+                val copiedBlocks = com.example.data.parseNoteBlocksData(note.blocksJson).map { block ->
+                    when (block.kind) {
+                        "i" -> block.copy(path = copyAttachmentFile(block.path, "img_", ".jpg"))
+                        "a" -> block.copy(path = copyAttachmentFile(block.path, "voice_", ".m4a"))
+                        "d" -> {
+                            val sp = block.path
+                            if (sp.isNullOrBlank()) {
+                                block
+                            } else {
+                                try {
+                                    val srcFile = File(sp)
+                                    if (!srcFile.exists()) {
+                                        block
+                                    } else {
+                                        val dstFile = File(srcFile.parentFile, "drawing_" + java.util.UUID.randomUUID().toString() + ".png")
+                                        srcFile.copyTo(dstFile, overwrite = true)
+                                        val srcJson = File(sp.replace(".png", ".json"))
+                                        if (srcJson.exists()) {
+                                            srcJson.copyTo(File(dstFile.absolutePath.replace(".png", ".json")), overwrite = true)
+                                        }
+                                        block.copy(path = dstFile.absolutePath)
+                                    }
+                                } catch (_: Exception) {
+                                    block
+                                }
+                            }
+                        }
+                        else -> block
+                    }
+                }
+                newBlocksJson = com.example.data.noteBlocksDataToJson(copiedBlocks)
+                blockDrawingPath = copiedBlocks.firstOrNull { it.kind == "d" && !it.path.isNullOrBlank() }?.path
+                blockImagePath = copiedBlocks.firstOrNull { it.kind == "i" && !it.path.isNullOrBlank() }?.path
+                blockAudioPath = copiedBlocks.firstOrNull { it.kind == "a" && !it.path.isNullOrBlank() }?.path
+            }
+            repository.insertNote(
+                note.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    drawingPath = blockDrawingPath ?: newDrawingPath,
+                    imagePath = blockImagePath ?: copyAttachmentFile(note.imagePath, "img_", ".jpg"),
+                    audioPath = blockAudioPath ?: copyAttachmentFile(note.audioPath, "voice_", ".m4a"),
+                    blocksJson = newBlocksJson,
+                    reminderAt = 0,
+                    isArchived = false,
+                    isDeleted = false,
+                    deletedAt = 0,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    // حذف معمولی: یادداشت به سطل زباله می‌رود و فایل‌هایش نگه داشته می‌شوند تا بشود برگرداند
     fun deleteNote(id: String) {
         viewModelScope.launch {
-            val existing = repository.allActiveNotes.first().find { it.id == id }
-            existing?.drawingPath?.let { path ->
-                try {
-                    val file = File(path)
-                    if (file.exists()) file.delete()
-                    val jsonFile = File(path.replace(".png", ".json"))
-                    if (jsonFile.exists()) jsonFile.delete()
-                } catch (_: Exception) {}
-            }
+            com.example.alarm.NoteReminderScheduler.cancelNoteReminder(getApplication(), id)
             repository.deleteNote(id)
         }
     }
 
-    // Backup & Restore
-    fun exportBackupJson(onResult: (String) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val app = getApplication<Application>()
-            val baseSyncData = repository.getFullSyncData("Android-Backup")
+    fun restoreNote(id: String) {
+        viewModelScope.launch {
+            repository.restoreNote(id)
+        }
+    }
 
-            // 1. Drawing Base64 for whiteboard notes
-            val drawingsMap = mutableMapOf<String, String>()
-            for (note in baseSyncData.notes) {
-                if (!note.drawingPath.isNullOrBlank()) {
-                    try {
-                        val file = File(note.drawingPath)
-                        if (file.exists() && file.isFile) {
-                            val bytes = file.readBytes()
-                            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                            drawingsMap[note.id] = b64
-                        }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
+    fun archiveNote(id: String, archived: Boolean) {
+        viewModelScope.launch {
+            if (archived) {
+                com.example.alarm.NoteReminderScheduler.cancelNoteReminder(getApplication(), id)
+            }
+            repository.setNoteArchived(id, archived)
+        }
+    }
+
+    // حذف دائمی از سطل زباله: ردیف و همه فایل‌های پیوست پاک می‌شوند
+    fun hardDeleteNote(note: NoteEntity) {
+        viewModelScope.launch {
+            com.example.alarm.NoteReminderScheduler.cancelNoteReminder(getApplication(), note.id)
+            val blockMedia = com.example.data.extractNoteBlockMedia(note.blocksJson)
+            val drawingPaths = mutableSetOf<String>()
+            if (!note.drawingPath.isNullOrBlank()) drawingPaths.add(note.drawingPath)
+            blockMedia.filter { it.kind == "d" }.forEach { if (!it.path.isNullOrBlank()) drawingPaths.add(it.path) }
+            val allPaths = mutableListOf<String>()
+            listOf(note.drawingPath, note.imagePath, note.audioPath).forEach { if (!it.isNullOrBlank()) allPaths.add(it) }
+            blockMedia.forEach { if (!it.path.isNullOrBlank()) allPaths.add(it.path) }
+            allPaths.distinct().forEach { path ->
+                try {
+                    val file = File(path)
+                    if (file.exists()) file.delete()
+                    if (path in drawingPaths) {
+                        val jsonFile = File(path.replace(".png", ".json"))
+                        if (jsonFile.exists()) jsonFile.delete()
                     }
+                } catch (_: Exception) {}
+            }
+            repository.hardDeleteNote(note.id)
+        }
+    }
+
+    // پاک‌سازی خودکار سطل زباله: هرچه بیش از ۳۰ روز مانده، دائمی پاک می‌شود
+    fun purgeOldTrashedNotes() {
+        viewModelScope.launch {
+            val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+            repository.purgeOldTrashedNotes(cutoff)
+        }
+    }
+
+    // Backup & Restore
+    /** Everything a backup contains, before a container format is chosen. */
+    private class BackupParts(
+        val base: SyncData,
+        val media: List<com.example.data.BackupArchive.MediaItem>
+    )
+
+    /**
+     * Collects the backup content once: the sync data (occasions, preferences and
+     * memento filled in, media maps left empty) plus the media FILES belonging to
+     * it. No media bytes are read here; each container builder embeds them its own
+     * way (base64 maps for the legacy JSON, raw entries for the ZIP archive).
+     */
+    private suspend fun buildBackupParts(): BackupParts {
+        val app = getApplication<Application>()
+        val baseSyncData = repository.getFullSyncData("Android-Backup")
+
+        val media = mutableListOf<com.example.data.BackupArchive.MediaItem>()
+
+        // 1. Whiteboard drawings of notes (+ فایل خط‌های نقاشی کنارش تا بعد از ریکاوری قابل ویرایش بماند)
+        for (note in baseSyncData.notes) {
+            if (!note.drawingPath.isNullOrBlank()) {
+                try {
+                    val file = File(note.drawingPath)
+                    if (file.exists() && file.isFile) {
+                        val jsonFile = File(note.drawingPath.replace(".png", ".json"))
+                        media += com.example.data.BackupArchive.MediaItem(
+                            noteId = note.id,
+                            kind = com.example.data.BackupArchive.KIND_DRAWING,
+                            blockKey = null,
+                            file = file,
+                            sidecarFile = if (jsonFile.exists() && jsonFile.isFile) jsonFile else null
+                        )
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
             }
+        }
 
-            // 2. Custom Occasions
-            val (occData, occHiddenData) = PersianOccasionsHelper.exportCustomOccasionsRaw(app)
-
-            // 3. App preferences (hamgam_app_preferences, hamgam_prayer_prefs, hijri_offset_prefs)
-            // hamgam_gemini_prefs is intentionally excluded for security
-            fun getPrefsMap(prefsName: String): Map<String, Any?> {
-                val p = app.getSharedPreferences(prefsName, android.content.Context.MODE_PRIVATE)
-                return p.all
+        // 1b. Image & audio attachments of rich-content notes
+        for (note in baseSyncData.notes) {
+            if (!note.imagePath.isNullOrBlank()) {
+                try {
+                    val file = File(note.imagePath)
+                    if (file.exists() && file.isFile) {
+                        media += com.example.data.BackupArchive.MediaItem(note.id, com.example.data.BackupArchive.KIND_IMAGE, null, file)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
             }
+            if (!note.audioPath.isNullOrBlank()) {
+                try {
+                    val file = File(note.audioPath)
+                    if (file.exists() && file.isFile) {
+                        media += com.example.data.BackupArchive.MediaItem(note.id, com.example.data.BackupArchive.KIND_AUDIO, null, file)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
 
-            val appPrefsMap = getPrefsMap("hamgam_app_preferences")
-            val prayerPrefsMap = getPrefsMap("hamgam_prayer_prefs")
-            val hijriOffsetPrefsMap = getPrefsMap("hijri_offset_prefs")
+        // 1c. Inline block media (photos/drawings/voice inside the note text flow)
+        for (note in baseSyncData.notes) {
+            for (blockMedia in com.example.data.extractNoteBlockMedia(note.blocksJson)) {
+                val mediaPath = blockMedia.path ?: continue
+                try {
+                    val file = File(mediaPath)
+                    if (file.exists() && file.isFile) {
+                        val kind = when (blockMedia.kind) {
+                            "i" -> com.example.data.BackupArchive.KIND_BLOCK_IMAGE
+                            "a" -> com.example.data.BackupArchive.KIND_BLOCK_AUDIO
+                            else -> com.example.data.BackupArchive.KIND_BLOCK_DRAWING
+                        }
+                        val sidecarFile = if (blockMedia.kind == "d") {
+                            val jsonFile = File(mediaPath.replace(".png", ".json"))
+                            if (jsonFile.exists() && jsonFile.isFile) jsonFile else null
+                        } else null
+                        media += com.example.data.BackupArchive.MediaItem(note.id, kind, mediaPath, file, sidecarFile)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
 
-            val syncData = baseSyncData.copy(
-                mementoMoriJson = mementoManager.exportToJson(),
-                noteDrawingsBase64 = if (drawingsMap.isNotEmpty()) drawingsMap else null,
-                customOccasionsData = occData,
-                customOccasionsHiddenData = occHiddenData,
-                appPreferences = if (appPrefsMap.isNotEmpty()) appPrefsMap else null,
-                prayerPreferences = if (prayerPrefsMap.isNotEmpty()) prayerPrefsMap else null,
-                hijriOffsetPreferences = if (hijriOffsetPrefsMap.isNotEmpty()) hijriOffsetPrefsMap else null
-            )
-            val json = syncData.toJsonString()
-            logMessage("پشتیبان کامل JSON با موفقیت تولید شد")
+
+        // 2. Custom Occasions
+        val (occData, occHiddenData) = PersianOccasionsHelper.exportCustomOccasionsRaw(app)
+
+        // 3. App preferences (hamgam_app_preferences, hamgam_prayer_prefs, hijri_offset_prefs)
+        // hamgam_gemini_prefs is intentionally excluded for security
+        fun getPrefsMap(prefsName: String): Map<String, Any?> {
+            val p = app.getSharedPreferences(prefsName, android.content.Context.MODE_PRIVATE)
+            return p.all
+        }
+
+        val appPrefsMap = getPrefsMap("hamgam_app_preferences")
+        val prayerPrefsMap = getPrefsMap("hamgam_prayer_prefs")
+        val hijriOffsetPrefsMap = getPrefsMap("hijri_offset_prefs")
+
+        val base = baseSyncData.copy(
+            mementoMoriJson = mementoManager.exportToJson(),
+            customOccasionsData = occData,
+            customOccasionsHiddenData = occHiddenData,
+            appPreferences = if (appPrefsMap.isNotEmpty()) appPrefsMap else null,
+            prayerPreferences = if (prayerPrefsMap.isNotEmpty()) prayerPrefsMap else null,
+            hijriOffsetPreferences = if (hijriOffsetPrefsMap.isNotEmpty()) hijriOffsetPrefsMap else null
+        )
+        return BackupParts(base, media)
+    }
+
+    /**
+     * Legacy single-JSON backup text. The media mapping is shared with the archive
+     * format through [com.example.data.BackupArchive.toSyncData], so both containers
+     * always carry identical content.
+     */
+    private suspend fun buildBackupJson(): String {
+        val parts = buildBackupParts()
+        val resolved = parts.media.mapNotNull { item ->
+            try {
+                com.example.data.BackupArchive.ResolvedMedia(
+                    noteId = item.noteId,
+                    kind = item.kind,
+                    blockKey = item.blockKey,
+                    bytes = item.file.readBytes(),
+                    sidecarText = item.sidecarFile?.readText()
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+        }
+        val archiveData = com.example.data.BackupArchive.ArchiveData(parts.base.toJsonString(), resolved)
+        val syncData = com.example.data.BackupArchive.toSyncData(archiveData) {
+            android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)
+        }
+        val json = syncData.toJsonString()
+        logMessage("پشتیبان کامل JSON با موفقیت تولید شد")
+        return json
+    }
+
+
+    /** Live progress of a backup export/restore, observed by the backup screens. */
+    sealed interface BackupWork {
+        data object Idle : BackupWork
+        data class Active(val isImport: Boolean, val fraction: Float?) : BackupWork
+    }
+
+    private val _backupWork = MutableStateFlow<BackupWork>(BackupWork.Idle)
+    val backupWork: StateFlow<BackupWork> = _backupWork.asStateFlow()
+
+    fun exportBackupJson(onResult: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val json = buildBackupJson()
             withContext(Dispatchers.Main) {
                 onResult(json)
+            }
+        }
+    }
+
+    /**
+     * File-based export: builds the backup and writes it into a cache file in chunks,
+     * then delivers only that File. The backup content never enters Compose state and
+     * is never rendered as text (rendering it froze the UI on large backups).
+     */
+    fun exportBackupToFile(onResult: (File?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupWork.value = BackupWork.Active(isImport = false, fraction = 0f)
+            val file = try {
+                val parts = buildBackupParts()
+                val app = getApplication<Application>()
+                val target = File(app.cacheDir, "MyCalendar_SafetyBackup.zip")
+                target.outputStream().buffered().use { out ->
+                    com.example.data.BackupArchive.write(parts.base.toJsonString(), parts.media, out) { fraction ->
+                        _backupWork.value = BackupWork.Active(isImport = false, fraction = fraction)
+                    }
+                }
+                logMessage("پشتیبان کامل (بستهٔ فشرده) با موفقیت تولید شد")
+                target
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+            _backupWork.value = BackupWork.Idle
+            withContext(Dispatchers.Main) {
+                onResult(file)
             }
         }
     }
@@ -1345,6 +1746,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         File(drawingsDir, "drawing_${note.id}.png")
                     }
                     targetFile.writeBytes(bytes)
+                    // فایل خط‌های نقاشی هم کنارش برمی‌گردد تا طرح دوباره قابل ویرایش باشد
+                    val sidecarText = syncData.noteDrawingSidecars?.get(note.id)
+                    if (!sidecarText.isNullOrBlank()) {
+                        try {
+                            File(targetFile.absolutePath.replace(".png", ".json")).writeText(sidecarText)
+                        } catch (_: Exception) {
+                        }
+                    }
                     note.copy(drawingPath = targetFile.absolutePath)
                 } catch (e: Exception) {
                     e.printStackTrace()
@@ -1356,88 +1765,306 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importBackupJson(jsonStr: String, onComplete: (Boolean, String) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val app = getApplication<Application>()
-            val warnings = mutableListOf<String>()
-            try {
-                val rawSyncData = SyncData.fromJsonString(jsonStr)
-
-                // 1. Restore drawing files and connect drawingPath
-                val updatedNotes = restoreDrawingFiles(rawSyncData)
-                val syncData = rawSyncData.copy(notes = updatedNotes)
-
-                // 2. Merge database records
-                repository.mergeSyncData(syncData, "پشتیبان دستی JSON")
-
-                // 3. Restore Memento Mori (a failure here must not void the merge above)
+    private fun restoreAttachmentFiles(syncData: SyncData): List<NoteEntity> {
+        val app = getApplication<Application>()
+        val imagesMap = syncData.noteImagesBase64
+        val audiosMap = syncData.noteAudiosBase64
+        if (imagesMap.isNullOrEmpty() && audiosMap.isNullOrEmpty()) return syncData.notes
+        val imagesDir = File(app.filesDir, "notes_images").apply { mkdirs() }
+        val audiosDir = File(app.filesDir, "notes_audio").apply { mkdirs() }
+        return syncData.notes.map { note ->
+            var result = note
+            val imgB64 = imagesMap?.get(note.id)
+            if (!imgB64.isNullOrBlank()) {
                 try {
-                    val restoredMemento = mementoManager.importFromJson(syncData.mementoMoriJson)
-                    if (restoredMemento > 0) {
-                        _mementoRevision.value += 1
-                        checkMementoMonthAndYearStatus()
+                    val bytes = android.util.Base64.decode(imgB64, android.util.Base64.DEFAULT)
+                    val existingFile = note.imagePath?.let { File(it) }
+                    val targetFile = if (existingFile != null && existingFile.parentFile?.exists() == true) {
+                        existingFile
+                    } else {
+                        File(imagesDir, "img_${note.id}.jpg")
                     }
+                    targetFile.writeBytes(bytes)
+                    result = result.copy(imagePath = targetFile.absolutePath)
                 } catch (e: Exception) {
-                    warnings.add("memento")
                     e.printStackTrace()
                 }
-
-                // 4. Restore Custom Occasions
+            }
+            val audB64 = audiosMap?.get(note.id)
+            if (!audB64.isNullOrBlank()) {
                 try {
-                    if (syncData.customOccasionsData != null || syncData.customOccasionsHiddenData != null) {
-                        PersianOccasionsHelper.importCustomOccasionsRaw(
-                            app,
-                            syncData.customOccasionsData,
-                            syncData.customOccasionsHiddenData
-                        )
-                        withContext(Dispatchers.Main) {
-                            refreshOccasions()
+                    val bytes = android.util.Base64.decode(audB64, android.util.Base64.DEFAULT)
+                    val existingFile = note.audioPath?.let { File(it) }
+                    val targetFile = if (existingFile != null && existingFile.parentFile?.exists() == true) {
+                        existingFile
+                    } else {
+                        File(audiosDir, "voice_${note.id}.m4a")
+                    }
+                    targetFile.writeBytes(bytes)
+                    result = result.copy(audioPath = targetFile.absolutePath)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+            result
+        }
+    }
+
+    // بازگردانی فایل‌های رسانه‌ای بلوک‌های درون‌خطی (عکس/نقاشی وسط متن) از نسخه پشتیبان
+    private fun restoreBlockFiles(syncData: SyncData): List<NoteEntity> {
+        val imgMaps = syncData.noteBlockImagesBase64
+        val drawMaps = syncData.noteBlockDrawingsBase64
+        val audioMaps = syncData.noteBlockAudiosBase64
+        if (imgMaps.isNullOrEmpty() && drawMaps.isNullOrEmpty() && audioMaps.isNullOrEmpty()) return syncData.notes
+        val app = getApplication<Application>()
+        val imagesDir = File(app.filesDir, "notes_images").apply { mkdirs() }
+        val drawingsDir = File(app.filesDir, "drawings").apply { mkdirs() }
+        val audiosDir = File(app.filesDir, "notes_audio").apply { mkdirs() }
+        return syncData.notes.map { note ->
+            if (note.blocksJson.isBlank()) return@map note
+            val blocks = com.example.data.parseNoteBlocksData(note.blocksJson)
+            if (blocks.none { it.kind != "t" }) return@map note
+            var changed = false
+            val newBlocks = blocks.mapIndexed { idx, block ->
+                val path = block.path
+                if (block.kind == "t" || block.kind == "c" || path.isNullOrBlank()) return@mapIndexed block
+                val b64 = when (block.kind) {
+                    "i" -> imgMaps?.get(note.id)?.get(path)
+                    "a" -> audioMaps?.get(note.id)?.get(path)
+                    else -> drawMaps?.get(note.id)?.get(path)
+                } ?: return@mapIndexed block
+                try {
+                    val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                    val existingFile = File(path)
+                    val targetFile = if (existingFile.parentFile?.exists() == true) {
+                        existingFile
+                    } else if (block.kind == "i") {
+                        File(imagesDir, "img_${note.id}_$idx.jpg")
+                    } else if (block.kind == "a") {
+                        File(audiosDir, "voice_${note.id}_$idx.m4a")
+                    } else {
+                        File(drawingsDir, "drawing_${note.id}_$idx.png")
+                    }
+                    targetFile.writeBytes(bytes)
+                    if (block.kind == "d") {
+                        val sidecarText = syncData.noteBlockDrawingSidecars?.get(note.id)?.get(path)
+                        if (!sidecarText.isNullOrBlank()) {
+                            try {
+                                File(targetFile.absolutePath.replace(".png", ".json")).writeText(sidecarText)
+                            } catch (_: Exception) {
+                            }
                         }
                     }
+                    changed = true
+                    block.copy(path = targetFile.absolutePath)
                 } catch (e: Exception) {
-                    warnings.add("occasions")
                     e.printStackTrace()
+                    block
                 }
+            }
+            if (!changed) {
+                note
+            } else {
+                note.copy(
+                    blocksJson = com.example.data.noteBlocksDataToJson(newBlocks),
+                    imagePath = newBlocks.firstOrNull { it.kind == "i" && !it.path.isNullOrBlank() }?.path ?: note.imagePath,
+                    drawingPath = newBlocks.firstOrNull { it.kind == "d" && !it.path.isNullOrBlank() }?.path ?: note.drawingPath,
+                    audioPath = newBlocks.firstOrNull { it.kind == "a" && !it.path.isNullOrBlank() }?.path ?: note.audioPath
+                )
+            }
+        }
+    }
 
-                // 5. Restore Preferences + re-init (a prefs failure must never
-                // report the whole backup "invalid" once the data is merged)
-                try {
-                    restorePreferencesMap("hamgam_app_preferences", syncData.appPreferences)
-                    restorePreferencesMap("hamgam_prayer_prefs", syncData.prayerPreferences)
-                    restorePreferencesMap("hijri_offset_prefs", syncData.hijriOffsetPreferences)
-
-                    // Re-initialize managers / state affected by restored preferences
-                    com.example.calendar.HijriOffsetManager.init(app)
-                    val updatedPrayerSettings = com.example.prayer.FajrAlarmManager.getSettings(app)
-                    _fajrAlarmSettings.value = updatedPrayerSettings
-                    _selectedCity.value = com.example.prayer.PrayerTimesCalculator.getCityByName(updatedPrayerSettings.cityName)
-                    _appLanguage.value = com.example.settings.AppPreferences.getAppLanguage(app)
-                    _isDarkMode.value = com.example.settings.AppPreferences.isDarkMode(app)
-                    _calendarViewMode.value = if (com.example.settings.AppPreferences.getCalendarViewMode(app) == "WEEK") CalendarViewMode.WEEK else CalendarViewMode.MONTH
-                } catch (e: Exception) {
-                    warnings.add("preferences")
-                    e.printStackTrace()
-                }
-
+    fun importBackupJson(jsonStr: String, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _backupWork.value = BackupWork.Active(isImport = true, fraction = null)
+            val done: (Boolean, String) -> Unit = { ok, msg ->
+                _backupWork.value = BackupWork.Idle
+                onComplete(ok, msg)
+            }
+            val parsed = try {
+                SyncData.fromJsonString(jsonStr)
+            } catch (e: Exception) {
+                logMessage("خطا در پردازش فایل پشتیبان: ${e.localizedMessage}")
                 withContext(Dispatchers.Main) {
-                    refreshPrayerTimes()
-                    refreshOccasions()
+                    done(false, "فایل پشتیبان نامعتبر است")
                 }
+                return@launch
+            }
+            importSyncData(parsed, done)
+        }
+    }
 
-                logMessage("بازیابی موفقیت‌آمیز فایل پشتیبان (${syncData.events.size} رویداد، ${syncData.tasks.size} کار، ${syncData.notes.size} یادداشت)")
-                withContext(Dispatchers.Main) {
-                    val message = if (warnings.isEmpty()) {
-                        "داده‌ها با موفقیت بازیابی شدند"
-                    } else {
-                        "داده‌ها بازیابی شدند، ولی این بخش‌ها کامل برنگشت: ${warnings.joinToString("، ")}"
+    /**
+     * Imports a backup the user picked as a file: a ZIP archive (current format) or
+     * a plain JSON file (backups written by older versions). Both end up in the
+     * exact same restore pipeline.
+     */
+    fun importBackupFile(file: File, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val done: (Boolean, String) -> Unit = { ok, msg ->
+                _backupWork.value = BackupWork.Idle
+                onComplete(ok, msg)
+            }
+            try {
+                if (com.example.data.BackupArchive.isArchive(file)) {
+                    _backupWork.value = BackupWork.Active(isImport = true, fraction = 0f)
+                    val archive = file.inputStream().use {
+                        com.example.data.BackupArchive.read(it, file.length()) { fraction ->
+                            _backupWork.value = BackupWork.Active(isImport = true, fraction = fraction)
+                        }
                     }
-                    onComplete(true, message)
+                    val syncData = com.example.data.BackupArchive.toSyncData(archive) {
+                        android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)
+                    }
+                    _backupWork.value = BackupWork.Active(isImport = true, fraction = null)
+                    importSyncData(syncData, done)
+                } else {
+                    _backupWork.value = BackupWork.Active(isImport = true, fraction = null)
+                    val text = file.readText()
+                    if (text.isBlank()) {
+                        withContext(Dispatchers.Main) {
+                            done(false, "فایل انتخاب‌شده خالی است")
+                        }
+                        return@launch
+                    }
+                    importSyncData(SyncData.fromJsonString(text), done)
                 }
             } catch (e: Exception) {
                 logMessage("خطا در پردازش فایل پشتیبان: ${e.localizedMessage}")
                 withContext(Dispatchers.Main) {
-                    onComplete(false, "فایل پشتیبان نامعتبر است")
+                    done(false, "فایل پشتیبان نامعتبر است")
                 }
+            }
+        }
+    }
+
+    /**
+     * Imports a backup from a content Uri (system file picker): copies the stream
+     * into a cache file first, then lets [importBackupFile] decide the format.
+     */
+    fun importBackupUri(context: android.content.Context, uri: android.net.Uri, onComplete: (Boolean, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val tempFile = try {
+                val tmp = File(context.cacheDir, "picked_backup_${System.currentTimeMillis()}")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (tmp.exists() && tmp.length() > 0) tmp else null
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+            if (tempFile == null) {
+                withContext(Dispatchers.Main) {
+                    onComplete(false, "فایل انتخاب‌شده خالی است")
+                }
+            } else {
+                importBackupFile(tempFile, onComplete)
+            }
+        }
+    }
+
+    private suspend fun importSyncData(rawSyncData: SyncData, onComplete: (Boolean, String) -> Unit) {
+        val app = getApplication<Application>()
+        val warnings = mutableListOf<String>()
+        try {
+
+            // 1. Restore drawing files and connect drawingPath
+            val updatedNotes = restoreDrawingFiles(rawSyncData)
+            val notesWithAttachments = restoreAttachmentFiles(rawSyncData.copy(notes = updatedNotes))
+            val notesWithBlocks = restoreBlockFiles(rawSyncData.copy(notes = notesWithAttachments))
+            val syncData = rawSyncData.copy(notes = notesWithBlocks)
+
+            // 2. Merge database records
+            repository.mergeSyncData(syncData, "پشتیبان دستی JSON")
+
+            // 2b. Re-arm note reminders that came back with the backup
+            try {
+                for (note in syncData.notes) {
+                    if (note.reminderAt > System.currentTimeMillis() && !note.isDeleted && !note.isArchived) {
+                        com.example.alarm.NoteReminderScheduler.scheduleNoteReminder(app, note)
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+
+            // 2c. Restored events have no AlarmManager registrations; re-arm them all.
+            // Guarded separately so an alarm problem can never fail the restore itself.
+            try {
+                EventAlarmScheduler.rearmAll(app, repository.allActiveEvents.first())
+            } catch (e: Exception) {
+                logMessage("تنظیم دوباره زنگ‌های رویدادها بعد از بازیابی انجام نشد: ${e.message}")
+            }
+
+            // 3. Restore Memento Mori (a failure here must not void the merge above)
+            try {
+                val restoredMemento = mementoManager.importFromJson(syncData.mementoMoriJson)
+                if (restoredMemento > 0) {
+                    _mementoRevision.value += 1
+                    checkMementoMonthAndYearStatus()
+                }
+            } catch (e: Exception) {
+                warnings.add("memento")
+                e.printStackTrace()
+            }
+
+            // 4. Restore Custom Occasions
+            try {
+                if (syncData.customOccasionsData != null || syncData.customOccasionsHiddenData != null) {
+                    PersianOccasionsHelper.importCustomOccasionsRaw(
+                        app,
+                        syncData.customOccasionsData,
+                        syncData.customOccasionsHiddenData
+                    )
+                    withContext(Dispatchers.Main) {
+                        refreshOccasions()
+                    }
+                }
+            } catch (e: Exception) {
+                warnings.add("occasions")
+                e.printStackTrace()
+            }
+
+            // 5. Restore Preferences + re-init (a prefs failure must never
+            // report the whole backup "invalid" once the data is merged)
+            try {
+                restorePreferencesMap("hamgam_app_preferences", syncData.appPreferences)
+                restorePreferencesMap("hamgam_prayer_prefs", syncData.prayerPreferences)
+                restorePreferencesMap("hijri_offset_prefs", syncData.hijriOffsetPreferences)
+
+                // Re-initialize managers / state affected by restored preferences
+                com.example.calendar.HijriOffsetManager.init(app)
+                val updatedPrayerSettings = com.example.prayer.FajrAlarmManager.getSettings(app)
+                _fajrAlarmSettings.value = updatedPrayerSettings
+                _selectedCity.value = com.example.prayer.PrayerTimesCalculator.getCityByName(updatedPrayerSettings.cityName)
+                _appLanguage.value = com.example.settings.AppPreferences.getAppLanguage(app)
+                _isDarkMode.value = com.example.settings.AppPreferences.isDarkMode(app)
+                _calendarViewMode.value = if (com.example.settings.AppPreferences.getCalendarViewMode(app) == "WEEK") CalendarViewMode.WEEK else CalendarViewMode.MONTH
+            } catch (e: Exception) {
+                warnings.add("preferences")
+                e.printStackTrace()
+            }
+
+            withContext(Dispatchers.Main) {
+                refreshPrayerTimes()
+                refreshOccasions()
+            }
+
+            logMessage("بازیابی موفقیت‌آمیز فایل پشتیبان (${syncData.events.size} رویداد، ${syncData.tasks.size} کار، ${syncData.notes.size} یادداشت)")
+            withContext(Dispatchers.Main) {
+                val message = if (warnings.isEmpty()) {
+                    "داده‌ها با موفقیت بازیابی شدند"
+                } else {
+                    "داده‌ها بازیابی شدند، ولی این بخش‌ها کامل برنگشت: ${warnings.joinToString("، ")}"
+                }
+                onComplete(true, message)
+            }
+        } catch (e: Exception) {
+            logMessage("خطا در پردازش فایل پشتیبان: ${e.localizedMessage}")
+            withContext(Dispatchers.Main) {
+                onComplete(false, "فایل پشتیبان نامعتبر است")
             }
         }
     }
@@ -1470,13 +2097,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val isDatabaseEmpty = existingEvents.isEmpty() && existingTasks.isEmpty() && existingNotes.isEmpty()
 
             if (upgradedToVersion != null || hasPendingSafetyBackup || isDatabaseEmpty) {
-                val safetyBackup = AppUpdateManager.getLatestSafetyBackup(app)
-                if (!safetyBackup.isNullOrBlank()) {
+                val safetySyncData = AppUpdateManager.loadLatestSafetyBackupSyncData(app)
+                if (safetySyncData != null) {
                     try {
-                        val rawSyncData = SyncData.fromJsonString(safetyBackup)
+                        val rawSyncData = safetySyncData
                         val updatedNotes = restoreDrawingFiles(rawSyncData)
-                        val syncData = rawSyncData.copy(notes = updatedNotes)
+                        val notesWithAttachments = restoreAttachmentFiles(rawSyncData.copy(notes = updatedNotes))
+                        val notesWithBlocks = restoreBlockFiles(rawSyncData.copy(notes = notesWithAttachments))
+                        val syncData = rawSyncData.copy(notes = notesWithBlocks)
                         repository.mergeSyncData(syncData, "پشتیبان اضطراری خودکار")
+                        // آلارم رویدادهای برگشته با بکاپ اضطراری هم دوباره فعال می‌شوند
+                        try {
+                            EventAlarmScheduler.rearmAll(app, repository.allActiveEvents.first())
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                        // یادآورهای برگشته با بکاپ اضطراری هم دوباره فعال می‌شوند (مثل وارد کردن دستی)
+                        try {
+                            for (note in syncData.notes) {
+                                if (note.reminderAt > System.currentTimeMillis() && !note.isDeleted && !note.isArchived) {
+                                    com.example.alarm.NoteReminderScheduler.scheduleNoteReminder(app, note)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
                         val restoredMemento = mementoManager.importFromJson(syncData.mementoMoriJson)
                         if (restoredMemento > 0) {
                             _mementoRevision.value += 1
@@ -1624,12 +2269,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            exportBackupJson { json ->
-                val saved = AppUpdateManager.performSafetyBackup(context, json)
-                if (saved) {
-                    logMessage("پشتیبان اضطراری پیش از به‌روزرسانی ذخیره شد ✓")
-                }
+            exportBackupToFile { backupFile ->
                 viewModelScope.launch {
+                    val saved = backupFile != null && withContext(Dispatchers.IO) {
+                        AppUpdateManager.performSafetyBackupFromFile(context, backupFile)
+                    }
+                    if (saved) {
+                        logMessage("پشتیبان اضطراری پیش از به‌روزرسانی ذخیره شد ✓")
+                    }
                     _updateDownloadState.value = UpdateDownloadState.Downloading(0f, 0L, 0L)
                     val result = AppUpdateManager.downloadApkWithProgress(
                         context = context,
@@ -1734,4 +2381,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isServerRunning.value = false
         }
     }
+}
+
+sealed interface NoteEditorRequest {
+    data object Add : NoteEditorRequest
+    data class Edit(val noteId: String) : NoteEditorRequest
 }

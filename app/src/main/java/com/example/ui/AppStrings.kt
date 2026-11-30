@@ -210,6 +210,22 @@ interface AppStrings {
     val checkingForUpdate: String
     val checkNewVersion: String
     val shareAppWithOthers: String
+    val feedbackTitle: String
+    val addChooserTitle: String
+    val feedbackHint: String
+    val feedbackContactHint: String
+    val feedbackAttachPhoto: String
+    val feedbackPhotoAttached: String
+    val feedbackRemovePhoto: String
+    val feedbackSend: String
+    val feedbackThanks: String
+    val feedbackNeedInternet: String
+    val feedbackEmpty: String
+    val feedbackPhotoFailed: String
+    val feedbackCrashAttached: String
+    val feedbackRemoveCrash: String
+    val autoCrashReport: String
+    val autoCrashReportHint: String
     val selectCityForPrayerTimes: String
     fun daysOffsetLabel(offset: Int): String
 
@@ -420,7 +436,7 @@ object FaStrings : AppStrings {
     override val hijriAdjustmentDesc: String = "برای تطبیق با تقویم رسمی کشور"
     override val noChange: String = "بدون تغییر"
     override val offlineBackupTitle: String = "پشتیبان‌گیری (آفلاین)"
-    override val offlineJsonFile: String = "فایل آفلاین (JSON)"
+    override val offlineJsonFile: String = "فایل آفلاین (ZIP / JSON)"
     override val saveFileOnPhone: String = "ذخیره فایل در گوشی"
     override val importBackup: String = "ورود"
     override val exportBackup: String = "خروجی"
@@ -451,6 +467,22 @@ object FaStrings : AppStrings {
     override val checkingForUpdate: String = "در حال بررسی..."
     override val checkNewVersion: String = "بررسی نسخه جدید"
     override val shareAppWithOthers: String = "ارسال نرم‌افزار به دیگران"
+    override val feedbackTitle: String = "ارسال نظر و پیشنهاد یا گزارش خطا"
+    override val addChooserTitle: String = "چه چیزی می‌خواهید ثبت کنید؟"
+    override val feedbackHint: String = "نظر، پیشنهاد یا اشکالی که دیدی بنویس"
+    override val feedbackContactHint: String = "راه تماس (اختیاری)"
+    override val feedbackAttachPhoto: String = "افزودن عکس"
+    override val feedbackPhotoAttached: String = "عکس پیوست شد"
+    override val feedbackRemovePhoto: String = "حذف عکس"
+    override val feedbackSend: String = "ارسال"
+    override val feedbackThanks: String = "با تشکر از نظر شما"
+    override val feedbackNeedInternet: String = "لطفا ابتدا اینترنت وصل کنید"
+    override val feedbackEmpty: String = "اول نظرت رو بنویس"
+    override val feedbackPhotoFailed: String = "این عکس پیوست نشد"
+    override val feedbackCrashAttached: String = "گزارش خطای فنی برنامه پیوست شد"
+    override val feedbackRemoveCrash: String = "حذف گزارش"
+    override val autoCrashReport: String = "ارسال خودکار گزارش خطا"
+    override val autoCrashReportHint: String = "اگه برنامه خراب بشه، گزارش فنی خطا خودش فرستاده می‌شه؛ هیچ اطلاعات شخصی توش نیست"
     override val selectCityForPrayerTimes: String = "انتخاب شهر برای اوقات شرعی"
     override fun daysOffsetLabel(offset: Int): String = when {
         offset > 0 -> "+${formatDigits(offset.toString())} روز"
@@ -696,7 +728,7 @@ object EnStrings : AppStrings {
     override val hijriAdjustmentDesc: String = "To match official country calendar"
     override val noChange: String = "No change"
     override val offlineBackupTitle: String = "Offline Backup"
-    override val offlineJsonFile: String = "Offline File (JSON)"
+    override val offlineJsonFile: String = "Offline File (ZIP / JSON)"
     override val saveFileOnPhone: String = "Save file on device"
     override val importBackup: String = "Import"
     override val exportBackup: String = "Export"
@@ -727,6 +759,22 @@ object EnStrings : AppStrings {
     override val checkingForUpdate: String = "Checking..."
     override val checkNewVersion: String = "Check for Updates"
     override val shareAppWithOthers: String = "Share App with Others"
+    override val feedbackTitle: String = "Send Feedback, Suggestions or a Bug Report"
+    override val addChooserTitle: String = "What do you want to add?"
+    override val feedbackHint: String = "Write your comment, suggestion, or a bug you found"
+    override val feedbackContactHint: String = "Contact (optional)"
+    override val feedbackAttachPhoto: String = "Attach photo"
+    override val feedbackPhotoAttached: String = "Photo attached"
+    override val feedbackRemovePhoto: String = "Remove photo"
+    override val feedbackSend: String = "Send"
+    override val feedbackThanks: String = "Thank you for your feedback"
+    override val feedbackNeedInternet: String = "Please connect to the internet first"
+    override val feedbackEmpty: String = "Write your feedback first"
+    override val feedbackPhotoFailed: String = "Couldn't attach that photo"
+    override val feedbackCrashAttached: String = "The app's crash report is attached"
+    override val feedbackRemoveCrash: String = "Remove report"
+    override val autoCrashReport: String = "Automatic crash reports"
+    override val autoCrashReportHint: String = "If the app crashes, its technical report is sent automatically; it contains no personal data"
     override val selectCityForPrayerTimes: String = "Select City for Prayer Times"
     override fun daysOffsetLabel(offset: Int): String = when {
         offset > 0 -> "+$offset days"

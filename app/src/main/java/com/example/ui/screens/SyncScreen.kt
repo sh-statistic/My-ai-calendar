@@ -66,6 +66,7 @@ import com.example.sync.NetworkUtils
 import com.example.ui.MainViewModel
 import com.example.ui.components.JsonBackupDialog
 import com.example.ui.components.PairingInfoDialog
+import com.example.ui.rememberAppStrings
 
 @Composable
 fun SyncScreen(
@@ -73,6 +74,7 @@ fun SyncScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = rememberAppStrings()
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
 
     val isServerRunning by viewModel.isServerRunning.collectAsState()
@@ -83,7 +85,8 @@ fun SyncScreen(
 
     var showPairingDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
-    var backupJsonContent by remember { mutableStateOf("") }
+    var backupExportFile by remember { mutableStateOf<java.io.File?>(null) }
+    var isExportingBackup by remember { mutableStateOf(false) }
 
     val networkInfo = NetworkUtils.getNetworkInfo(context)
     val serverUrl = "http://$serverIp:$serverPort"
@@ -262,10 +265,15 @@ fun SyncScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
+                        enabled = !isExportingBackup,
                         onClick = {
-                            viewModel.exportBackupJson { json ->
-                                backupJsonContent = json
-                                showBackupDialog = true
+                            isExportingBackup = true
+                            viewModel.exportBackupToFile { file ->
+                                isExportingBackup = false
+                                if (file != null) {
+                                    backupExportFile = file
+                                    showBackupDialog = true
+                                }
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -277,7 +285,7 @@ fun SyncScreen(
 
                     OutlinedButton(
                         onClick = {
-                            backupJsonContent = ""
+                            backupExportFile = null
                             showBackupDialog = true
                         },
                         modifier = Modifier.weight(1f)
@@ -320,7 +328,7 @@ fun SyncScreen(
 
                 if (logs.isEmpty() && dbLogs.isEmpty()) {
                     Text(
-                        text = "هنوز درخواستی از افزونه کروم ثبت نشده است.",
+                        text = if (strings.isFa) "هنوز درخواستی از افزونه کروم ثبت نشده است." else "No sync requests from Chrome extension yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.Gray
                     )
@@ -328,7 +336,7 @@ fun SyncScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         logs.take(6).forEach { logLine ->
                             Text(
-                                text = logLine,
+                                text = com.example.data.AppLogger.localizeDetails(logLine, strings.isFa),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -347,12 +355,49 @@ fun SyncScreen(
         )
     }
 
+    val backupWork by viewModel.backupWork.collectAsState()
+    val activeBackupWork = backupWork as? MainViewModel.BackupWork.Active
+    if (activeBackupWork != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = {
+                androidx.compose.material3.Text(
+                    if (activeBackupWork.isImport) {
+                        if (strings.isFa) "در حال برگردوندن بکاپ" else "Restoring backup"
+                    } else {
+                        if (strings.isFa) "در حال ساخت بکاپ" else "Creating backup"
+                    }
+                )
+            },
+            text = {
+                Column {
+                    val fraction = activeBackupWork.fraction
+                    if (fraction != null) {
+                        androidx.compose.material3.LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val pctText = "${(fraction * 100).toInt()}%"
+                        androidx.compose.material3.Text(strings.formatDigits(pctText), fontSize = 13.sp)
+                    } else {
+                        androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
     if (showBackupDialog) {
         JsonBackupDialog(
-            jsonString = backupJsonContent,
+            backupFile = backupExportFile,
             onDismiss = { showBackupDialog = false },
             onImport = { json ->
                 viewModel.importBackupJson(json) { ok, msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    if (ok) showBackupDialog = false
+                }
+            },
+            onImportFile = { file ->
+                viewModel.importBackupFile(file) { ok, msg ->
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     if (ok) showBackupDialog = false
                 }
