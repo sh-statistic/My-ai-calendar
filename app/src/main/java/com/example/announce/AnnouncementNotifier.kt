@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -31,6 +32,8 @@ object AnnouncementNotifier {
     private fun openRequestCodeFor(id: String): Int = 3_000_000 + (id.hashCode() and 0xFFFFF)
 
     private fun dismissRequestCodeFor(id: String): Int = 4_000_000 + (id.hashCode() and 0xFFFFF)
+
+    private fun linkRequestCodeFor(id: String): Int = 6_000_000 + (id.hashCode() and 0xFFFFF)
 
     private fun voteRequestCodeFor(id: String, index: Int): Int =
         5_000_000 + (id.hashCode() and 0xFFFFF) * 4 + index
@@ -78,6 +81,19 @@ object AnnouncementNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val firstUrl = extractFirstUrl(announcement.text)
+        val urlPendingIntent = firstUrl?.let { url ->
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            PendingIntent.getActivity(
+                context,
+                linkRequestCodeFor(announcement.id),
+                viewIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_calendar)
             .setColor(0xFFD97706.toInt())
@@ -88,7 +104,7 @@ object AnnouncementNotifier {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setContentIntent(contentPendingIntent)
+            .setContentIntent(if (announcement.options.isEmpty() && urlPendingIntent != null) urlPendingIntent else contentPendingIntent)
             .setDeleteIntent(deletePendingIntent)
 
         announcement.options.forEachIndexed { index, label ->
@@ -106,12 +122,25 @@ object AnnouncementNotifier {
             builder.addAction(thumbIconFor(label), label, votePendingIntent)
         }
 
+        if (urlPendingIntent != null && announcement.options.size < 3) {
+            builder.addAction(
+                0,
+                if (isFa) "🔗 باز کردن لینک" else "🔗 Open link",
+                urlPendingIntent
+            )
+        }
+
         try {
             NotificationManagerCompat.from(context).notify(notificationIdFor(announcement.id), builder.build())
         } catch (e: SecurityException) {
             // Notification permission vanished between the check and the
             // post; the caller has already marked it seen.
         }
+    }
+
+    private fun extractFirstUrl(text: String): String? {
+        val raw = Regex("https?://\\S+").find(text)?.value ?: return null
+        return raw.trimEnd('.', ',', ';', ')', ']', '>', '"', '\'', '،', '؛')
     }
 
     /**
