@@ -316,20 +316,48 @@ fun CalendarScreen(
                             )
                         }
 
-                        // Selected Date Equivalents (Gregorian & Hijri)
-                        val sGregorian = PersianCalendarHelper.jalaliToGregorian(selectedDate.year, selectedDate.month, selectedDate.day)
-                        val sHijri = PersianOccasionsHelper.getHijriDate(selectedDate.year, selectedDate.month, selectedDate.day) ?: HijriCalendarUtils.persianToIslamic(selectedDate.year, selectedDate.month, selectedDate.day)
+                        // Selected Date Equivalents when viewing selectedDate's month,
+                        // or Month Range Equivalents when swiping to another month
                         val hijriMonths = listOf("محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه")
-                        val hMonthName = hijriMonths.getOrElse(sHijri.month - 1) { "" }
+                        val isViewingSelectedMonth = (curViewYear == selectedDate.year && curViewMonth == selectedDate.month)
+                        val subHeaderText = if (isViewingSelectedMonth) {
+                            val sGregorian = PersianCalendarHelper.jalaliToGregorian(selectedDate.year, selectedDate.month, selectedDate.day)
+                            val sHijri = PersianOccasionsHelper.getHijriDate(selectedDate.year, selectedDate.month, selectedDate.day)
+                                ?: HijriCalendarUtils.persianToIslamic(selectedDate.year, selectedDate.month, selectedDate.day)
+                            val hMonthName = hijriMonths.getOrElse(sHijri.month - 1) { "" }
+                            "${sGregorian.day} ${sGregorian.monthName} ${sGregorian.year}   ${PersianCalendarHelper.toPersianDigits(sHijri.year.toString())} \u200E$hMonthName\u200E ${PersianCalendarHelper.toPersianDigits(sHijri.day.toString())}"
+                        } else {
+                            val daysInViewedMonth = PersianCalendarHelper.getDaysInJalaliMonth(curViewYear, curViewMonth)
+                            val firstG = PersianCalendarHelper.jalaliToGregorian(curViewYear, curViewMonth, 1)
+                            val lastG = PersianCalendarHelper.jalaliToGregorian(curViewYear, curViewMonth, daysInViewedMonth)
+                            val gRange = if (firstG.year == lastG.year) {
+                                "${firstG.monthName} ${firstG.day} - ${lastG.monthName} ${lastG.day}, ${firstG.year}"
+                            } else {
+                                "${firstG.monthName} ${firstG.day}, ${firstG.year} - ${lastG.monthName} ${lastG.day}, ${lastG.year}"
+                            }
+                            val firstH = PersianOccasionsHelper.getHijriDate(curViewYear, curViewMonth, 1)
+                                ?: HijriCalendarUtils.persianToIslamic(curViewYear, curViewMonth, 1)
+                            val lastH = PersianOccasionsHelper.getHijriDate(curViewYear, curViewMonth, daysInViewedMonth)
+                                ?: HijriCalendarUtils.persianToIslamic(curViewYear, curViewMonth, daysInViewedMonth)
+                            val h1Name = hijriMonths.getOrElse(firstH.month - 1) { "" }
+                            val h2Name = hijriMonths.getOrElse(lastH.month - 1) { "" }
+                            val hRange = if (firstH.month == lastH.month) {
+                                "${PersianCalendarHelper.toPersianDigits(firstH.year.toString())} \u200E$h1Name\u200E"
+                            } else {
+                                "${PersianCalendarHelper.toPersianDigits(firstH.year.toString())} \u200E$h1Name - $h2Name\u200E"
+                            }
+                            "$gRange   •   $hRange"
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = "${sGregorian.day} ${sGregorian.monthName} ${sGregorian.year}   ${PersianCalendarHelper.toPersianDigits(sHijri.year.toString())} \u200E$hMonthName\u200E ${PersianCalendarHelper.toPersianDigits(sHijri.day.toString())}",
+                                text = subHeaderText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
                                 style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
                             )
                         }
@@ -404,6 +432,7 @@ fun CalendarScreen(
                                                     else -> Color.Transparent
                                                 }
 
+                                                val isDarkGrid = MaterialTheme.colorScheme.background.luminance() < 0.5f
                                                 Box(
                                                     modifier = Modifier
                                                         .weight(1f)
@@ -420,6 +449,11 @@ fun CalendarScreen(
                                                             if (isSelected) Modifier.border(
                                                                 1.5.dp,
                                                                 MaterialTheme.colorScheme.primary,
+                                                                RoundedCornerShape(6.dp)
+                                                            )
+                                                            else if (isDarkGrid) Modifier.border(
+                                                                0.6.dp,
+                                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
                                                                 RoundedCornerShape(6.dp)
                                                             )
                                                             else Modifier
@@ -919,28 +953,44 @@ fun CalendarScreen(
     }
 
     if (showDayAddChooser) {
+        val isDarkDialog = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val chooserBtnBorder = androidx.compose.foundation.BorderStroke(
+            width = 1.2.dp,
+            color = if (isDarkDialog) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outline
+        )
+        val chooserBtnColors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = if (isDarkDialog) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            else Color.Transparent
+        )
         AlertDialog(
             onDismissRequest = { showDayAddChooser = false },
             title = { Text(strings.addChooserTitle, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = {
                             showDayAddChooser = false
                             showAddEventDialog = true
                         },
+                        border = chooserBtnBorder,
+                        colors = chooserBtnColors,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(strings.newEvent)
+                        Text(strings.newEvent, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(
                         onClick = {
                             showDayAddChooser = false
                             showAddTaskDialog = true
                         },
+                        border = chooserBtnBorder,
+                        colors = chooserBtnColors,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(strings.newTask)
+                        Text(strings.newTask, fontWeight = FontWeight.SemiBold)
                     }
                 }
             },
