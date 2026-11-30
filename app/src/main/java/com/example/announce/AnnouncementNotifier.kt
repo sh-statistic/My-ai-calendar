@@ -82,6 +82,13 @@ object AnnouncementNotifier {
         )
 
         val firstUrl = extractFirstUrl(announcement.text)
+        val displayText = if (firstUrl != null) {
+            stripUrls(announcement.text).ifBlank {
+                if (isFa) "برای مشاهده و دانلود روی پیام بزنید." else "Tap to open the link."
+            }
+        } else {
+            announcement.text
+        }
         val urlPendingIntent = firstUrl?.let { url ->
             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -98,8 +105,8 @@ object AnnouncementNotifier {
             .setSmallIcon(R.drawable.ic_notification_calendar)
             .setColor(0xFFD97706.toInt())
             .setContentTitle(if (isFa) "\u200Fپیام از تقویم همگام" else "Message from Hamgam Calendar")
-            .setContentText(rtl(announcement.text))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(rtl(announcement.text)))
+            .setContentText(rtl(displayText))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(rtl(displayText)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -142,6 +149,13 @@ object AnnouncementNotifier {
         val raw = Regex("https?://\\S+").find(text)?.value ?: return null
         return raw.trimEnd('.', ',', ';', ')', ']', '>', '"', '\'', '،', '؛')
     }
+
+    private fun stripUrls(text: String): String =
+        text.replace(Regex("https?://\\S+"), "")
+            .replace(Regex("[ \\t]+\\n"), "\n")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .replace(Regex("[ \\t]{2,}"), " ")
+            .trim()
 
     /**
      * True when a notification can actually reach the user right now:
