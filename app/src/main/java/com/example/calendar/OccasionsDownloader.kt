@@ -38,9 +38,15 @@ object OccasionsDownloader {
 
     fun urlFor(year: Int): String = "$BASE_URL/occasions_$year.json"
 
+    fun lunarTableUrl(): String = "$BASE_URL/lunar_years.json"
+
     /** Where the downloaded copy of a year's file lives on the device. */
     fun localFile(context: Context, year: Int): File =
         File(File(context.filesDir, "occasions"), "occasions_$year.json")
+
+    /** Where the downloaded lightweight lunar-years table lives on the device. */
+    fun lunarTableFile(context: Context): File =
+        File(File(context.filesDir, "occasions"), "lunar_years.json")
 
     /**
      * Considers a background refresh for [years]. Called whenever a year is
@@ -62,7 +68,40 @@ object OccasionsDownloader {
             executor.execute {
                 for (year in due) fetchOne(appContext, year)
             }
+            maybeRefreshLunarTable(appContext)
         } catch (e: Exception) {
+            // Silent by design.
+        }
+    }
+
+    fun maybeRefreshLunarTable(context: Context) {
+        try {
+            val appContext = context.applicationContext
+            val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            if (now - prefs.getLong("check_lunar_table", 0L) < THROTTLE_MS) return
+            prefs.edit().putLong("check_lunar_table", now).apply()
+            executor.execute {
+                fetchLunarTable(appContext)
+            }
+        } catch (_: Exception) {
+            // Silent by design.
+        }
+    }
+
+    private fun fetchLunarTable(context: Context) {
+        try {
+            val text = download(context, lunarTableUrl()) ?: return
+            if (!HijriCalendarUtils.updateDynamicLunarTable(text)) return
+            val target = lunarTableFile(context)
+            val dir = target.parentFile ?: return
+            dir.mkdirs()
+            val tmp = File(dir, target.name + ".tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+            }
+        } catch (_: Exception) {
             // Silent by design.
         }
     }

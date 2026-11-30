@@ -30,6 +30,19 @@ class EventAlarmReceiver : BroadcastReceiver() {
 
         AppLogger.log(context, "یادآور رویداد", "دریافت آلارم برای رویداد «$title»")
 
+        // باز کردن صفحه تمام‌صفحه هشدار رویداد روی صفحه قفل
+        try {
+            val fullScreenIntent = Intent(context, EventAlarmActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                putExtra(EventAlarmService.EXTRA_EVENT_ID, eventId)
+                putExtra(EventAlarmService.EXTRA_EVENT_TITLE, title)
+                putExtra(EventAlarmService.EXTRA_EVENT_DESC, message)
+            }
+            context.startActivity(fullScreenIntent)
+        } catch (_: Exception) {}
+
         val serviceIntent = Intent(context, EventAlarmService::class.java).apply {
             action = EventAlarmService.ACTION_START_ALARM
             putExtra(EventAlarmService.EXTRA_EVENT_ID, eventId)

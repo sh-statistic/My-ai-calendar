@@ -2,7 +2,15 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
@@ -37,6 +46,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -45,9 +56,23 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
@@ -82,6 +107,9 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -360,6 +388,704 @@ fun formatUntilDateDisplay(pDate: String, isFa: Boolean): String {
         "${PersianCalendarHelper.toPersianDigits(d.toString())} $monthName ${PersianCalendarHelper.toPersianDigits(y.toString())}"
     } else {
         "$d $monthName $y"
+    }
+}
+
+@Composable
+fun EventReminderSlider(
+    selectedOption: String,
+    reminderOptions: List<String>,
+    isFa: Boolean,
+    onOptionSelected: (String) -> Unit
+) {
+    val currentIndex = reminderOptions.indexOf(selectedOption).let { if (it >= 0) it else 1 }
+    val maxIdx = reminderOptions.lastIndex.coerceAtLeast(1)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val isMuted = currentIndex == 0
+    val activeColor = if (isMuted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f) else primaryColor
+    val trackInactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val thumbRadiusDp = 9.dp
+
+    var isDragging by remember { mutableStateOf(false) }
+    val targetFraction = (currentIndex.toFloat() / maxIdx.toFloat()).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = if (isDragging) 0 else 150),
+        label = "reminder_slider_fraction"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.Default.NotificationsOff else Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = activeColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (isFa) "یادآوری هشدار:" else "Reminder Alarm:",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Surface(
+                color = if (isMuted) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = reminderOptionLabel(reminderOptions[currentIndex], isFa),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isMuted) MaterialTheme.colorScheme.onSurfaceVariant else primaryColor,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
+        }
+
+        // نوار لغزنده تمام‌عرض و پله‌ای بدون دکمه‌های +/- با نقطه‌های گسسته و انتخاب سریع
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .pointerInput(maxIdx, density) {
+                            val thumbRadiusPx = with(density) { thumbRadiusDp.toPx() }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val availableWidth = (size.width - thumbRadiusPx * 2).coerceAtLeast(1f)
+                                val touchX = (down.position.x - thumbRadiusPx).coerceIn(0f, availableWidth)
+                                var lastIdx = kotlin.math.round((touchX / availableWidth) * maxIdx).toInt().coerceIn(0, maxIdx)
+                                isDragging = true
+                                if (reminderOptions[lastIdx] != selectedOption) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOptionSelected(reminderOptions[lastIdx])
+                                }
+                                down.consume()
+
+                                val pointerId = down.id
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (change.pressed) {
+                                        val cx = (change.position.x - thumbRadiusPx).coerceIn(0f, availableWidth)
+                                        val newIdx = kotlin.math.round((cx / availableWidth) * maxIdx).toInt().coerceIn(0, maxIdx)
+                                        if (newIdx != lastIdx) {
+                                            lastIdx = newIdx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onOptionSelected(reminderOptions[newIdx])
+                                        }
+                                        change.consume()
+                                    } else {
+                                        change.consume()
+                                        break
+                                    }
+                                }
+                                isDragging = false
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                    ) {
+                        val trackH = 5.dp.toPx()
+                        val trackY = (size.height - trackH) / 2f
+                        val thumbRadiusPx = thumbRadiusDp.toPx()
+                        val availableW = (size.width - thumbRadiusPx * 2).coerceAtLeast(1f)
+                        val thumbCenterXPx = thumbRadiusPx + (animatedFraction.coerceIn(0f, 1f) * availableW)
+
+                        drawRoundRect(
+                            color = trackInactiveColor,
+                            topLeft = Offset(thumbRadiusPx, trackY),
+                            size = Size(availableW, trackH),
+                            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                        )
+                        if (thumbCenterXPx > thumbRadiusPx) {
+                            drawRoundRect(
+                                color = activeColor,
+                                topLeft = Offset(thumbRadiusPx, trackY),
+                                size = Size((thumbCenterXPx - thumbRadiusPx).coerceAtLeast(0f), trackH),
+                                cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                            )
+                        }
+
+                        // رسم نقطه‌های پله‌ای روی ترک برای وضوح گزینه‌ها
+                        for (i in 0..maxIdx) {
+                            val stepX = thumbRadiusPx + (i.toFloat() / maxIdx.toFloat()) * availableW
+                            val passed = stepX <= thumbCenterXPx + 1f
+                            drawCircle(
+                                color = if (passed) Color.White.copy(alpha = 0.8f) else trackInactiveColor.copy(alpha = 0.9f),
+                                radius = 2.dp.toPx(),
+                                center = Offset(stepX, size.height / 2f)
+                            )
+                        }
+
+                        if (isDragging) {
+                            drawCircle(
+                                color = activeColor.copy(alpha = 0.18f),
+                                radius = thumbRadiusPx + 5.dp.toPx(),
+                                center = Offset(thumbCenterXPx, size.height / 2f)
+                            )
+                        }
+                        drawCircle(
+                            color = Color.White,
+                            radius = thumbRadiusPx,
+                            center = Offset(thumbCenterXPx, size.height / 2f)
+                        )
+                        drawCircle(
+                            color = activeColor,
+                            radius = thumbRadiusPx - 2.5.dp.toPx(),
+                            center = Offset(thumbCenterXPx, size.height / 2f)
+                        )
+                    }
+                }
+
+                // ردیف راهنمای کوتاه و قابل لمس زیر نوار (چپ به راست منطبق بر نقاط ترک)
+                val quickLabels = if (isFa) {
+                    listOf(0 to "بدون زنگ", 1 to "همزمان", 4 to "۱۵ د", 6 to "۱ س", 7 to "۱ روز")
+                } else {
+                    listOf(0 to "Off", 1 to "On time", 4 to "15m", 6 to "1h", 7 to "1d")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    quickLabels.forEach { (idx, shortTitle) ->
+                        val validIdx = idx.coerceIn(0, maxIdx)
+                        val isHere = currentIndex == validIdx
+                        Text(
+                            text = shortTitle,
+                            fontSize = 9.5.sp,
+                            fontWeight = if (isHere) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isHere) activeColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            style = androidx.compose.ui.text.TextStyle(
+                                textDirection = if (isFa) TextDirection.Rtl else TextDirection.Ltr
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOptionSelected(reminderOptions[validIdx])
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * دیالوگ تقویم‌طور شمسی (گرید وب‌سایتی سه‌مرحله‌ای: سال ← ماه ← روز) برای انتخاب لمسی تاریخ بدون تایپ
+ */
+@Composable
+fun PersianCalendarGridPickerDialog(
+    initialDateStr: String,
+    title: String? = null,
+    startWithYearFirst: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val strings = rememberAppStrings()
+    val today = remember { PersianCalendarHelper.getCurrentJalaliDate() }
+    val parts = PersianCalendarHelper.normalizePersianDate(initialDateStr).split("/").mapNotNull { it.toIntOrNull() }
+    val initYear = if (parts.size == 3) parts[0] else today.year
+    val initMonth = if (parts.size == 3) parts[1].coerceIn(1, 12) else today.month
+    val initDay = if (parts.size == 3) parts[2].coerceIn(1, 31) else today.day
+
+    var viewYear by remember { mutableIntStateOf(initYear) }
+    var viewMonth by remember { mutableIntStateOf(initMonth) }
+    var selectedYear by remember { mutableIntStateOf(initYear) }
+    var selectedMonth by remember { mutableIntStateOf(initMonth) }
+    var selectedDay by remember { mutableIntStateOf(initDay) }
+    // 2 = انتخاب سال، 1 = انتخاب ماه، 0 = انتخاب روز (جدول ماه)
+    var pickerStep by remember { mutableIntStateOf(if (startWithYearFirst) 2 else 0) }
+
+    val daysInMonth = PersianCalendarHelper.getDaysInJalaliMonth(viewYear, viewMonth)
+    val firstDayOfWeek = PersianCalendarHelper.getPersianDayOfWeek(viewYear, viewMonth, 1) // 0=Sat..6=Fri
+    val monthName = PersianCalendarHelper.PERSIAN_MONTH_NAMES.getOrElse(viewMonth - 1) { "" }
+    val weekHeaders = listOf("ش", "ی", "د", "س", "چ", "پ", "ج")
+    val yearsRange = remember(today.year) { ((today.year - 5)..(today.year + 15)).toList() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = title ?: if (strings.isFa) "انتخاب تاریخ" else "Select Date",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            viewYear = today.year
+                            viewMonth = today.month
+                            selectedYear = today.year
+                            selectedMonth = today.month
+                            selectedDay = today.day
+                            pickerStep = 0
+                        }
+                ) {
+                    Text(
+                        text = if (strings.isFa) "امروز" else "Today",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // نوار گام‌های انتخاب وب‌سایتی (۱. سال ← ۲. ماه ← ۳. روز) + فلش‌های جابجایی
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (pickerStep == 0) {
+                                if (viewMonth == 1) {
+                                    viewMonth = 12
+                                    viewYear -= 1
+                                } else {
+                                    viewMonth -= 1
+                                }
+                            } else {
+                                viewYear -= 1
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(Icons.Default.ChevronRight, contentDescription = "قبل")
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // دکمه مرحله سال
+                        Surface(
+                            color = if (pickerStep == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (pickerStep == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { pickerStep = 2 }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = PersianCalendarHelper.toPersianDigits(viewYear.toString()),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (pickerStep == 2) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    tint = if (pickerStep == 2) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        // دکمه مرحله ماه
+                        Surface(
+                            color = if (pickerStep == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (pickerStep == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { pickerStep = 1 }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = monthName,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (pickerStep == 1) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    tint = if (pickerStep == 1) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        // نشانگر مرحله روز
+                        Surface(
+                            color = if (pickerStep == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (pickerStep == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { pickerStep = 0 }
+                        ) {
+                            Text(
+                                text = if (strings.isFa) "روز ${PersianCalendarHelper.toPersianDigits(selectedDay.toString())}" else "Day $selectedDay",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (pickerStep == 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (pickerStep == 0) {
+                                if (viewMonth == 12) {
+                                    viewMonth = 1
+                                    viewYear += 1
+                                } else {
+                                    viewMonth += 1
+                                }
+                            } else {
+                                viewYear += 1
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "بعد")
+                    }
+                }
+
+                when (pickerStep) {
+                    2 -> {
+                        // مرحله ۱: انتخاب سال (اسکرول‌پذیر و جمع‌وجور) -> می‌رود به انتخاب ماه
+                        Text(
+                            text = if (strings.isFa) "گام ۱ از ۳: سال را انتخاب کنید" else "Step 1 of 3: Select Year",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            yearsRange.chunked(3).forEach { rowYears ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowYears.forEach { y ->
+                                        val isSel = y == viewYear
+                                        val isCurYear = y == today.year
+                                        Surface(
+                                            color = when {
+                                                isSel -> MaterialTheme.colorScheme.primary
+                                                isCurYear -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = if (isCurYear && !isSel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    viewYear = y
+                                                    pickerStep = 1
+                                                }
+                                        ) {
+                                            Text(
+                                                text = PersianCalendarHelper.toPersianDigits(y.toString()),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center,
+                                                color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(vertical = 9.dp)
+                                            )
+                                        }
+                                    }
+                                    repeat(3 - rowYears.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        // مرحله ۲: انتخاب ماه -> می‌رود به نمایش تمام روزهای آن ماه
+                        Text(
+                            text = if (strings.isFa) "گام ۲ از ۳: ماه را انتخاب کنید (${PersianCalendarHelper.toPersianDigits(viewYear.toString())})" else "Step 2 of 3: Select Month ($viewYear)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PersianCalendarHelper.PERSIAN_MONTH_NAMES.chunked(3).forEachIndexed { rIdx, rowMonths ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowMonths.forEachIndexed { cIdx, mName ->
+                                        val mNum = rIdx * 3 + cIdx + 1
+                                        val isSel = mNum == viewMonth
+                                        val isCurMonth = mNum == today.month && viewYear == today.year
+                                        Surface(
+                                            color = when {
+                                                isSel -> MaterialTheme.colorScheme.primary
+                                                isCurMonth -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = if (isCurMonth && !isSel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    viewMonth = mNum
+                                                    pickerStep = 0
+                                                }
+                                        ) {
+                                            Text(
+                                                text = mName,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center,
+                                                color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(vertical = 10.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        // مرحله ۳: جدول روزهای ماه (۲۹ / ۳۰ / ۳۱ روز کامل ماه)
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            weekHeaders.forEachIndexed { idx, h ->
+                                Text(
+                                    text = h,
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = TextAlign.Center,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (idx == 6) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        val totalCells = firstDayOfWeek + daysInMonth
+                        val rows = (totalCells + 6) / 7
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (r in 0 until rows) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    for (c in 0 until 7) {
+                                        val cellIndex = r * 7 + c
+                                        val dayNum = cellIndex - firstDayOfWeek + 1
+                                        if (dayNum in 1..daysInMonth) {
+                                            val isSel = viewYear == selectedYear && viewMonth == selectedMonth && dayNum == selectedDay
+                                            val isTod = viewYear == today.year && viewMonth == today.month && dayNum == today.day
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(34.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        when {
+                                                            isSel -> MaterialTheme.colorScheme.primary
+                                                            isTod -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                            else -> Color.Transparent
+                                                        }
+                                                    )
+                                                    .border(
+                                                        width = if (isTod && !isSel) 1.dp else 0.dp,
+                                                        color = if (isTod && !isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else Color.Transparent,
+                                                        shape = RoundedCornerShape(8.dp)
+                                                    )
+                                                    .clickable {
+                                                        selectedYear = viewYear
+                                                        selectedMonth = viewMonth
+                                                        selectedDay = dayNum
+                                                        val formatted = String.format("%04d/%02d/%02d", selectedYear, selectedMonth, selectedDay)
+                                                        onConfirm(formatted)
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = PersianCalendarHelper.toPersianDigits(dayNum.toString()),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isSel || isTod) FontWeight.Bold else FontWeight.Medium,
+                                                    color = when {
+                                                        isSel -> MaterialTheme.colorScheme.onPrimary
+                                                        c == 6 -> MaterialTheme.colorScheme.error
+                                                        else -> MaterialTheme.colorScheme.onSurface
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f).height(34.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val safeDay = selectedDay.coerceIn(1, PersianCalendarHelper.getDaysInJalaliMonth(selectedYear, selectedMonth))
+                    onConfirm(String.format("%04d/%02d/%02d", selectedYear, selectedMonth, safeDay))
+                }
+            ) {
+                Text(if (strings.isFa) "تایید" else "Confirm")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        }
+    )
+}
+
+/**
+ * کارت انتخاب تاریخ شمسی که با لمس آن تقویم شمسی باز می‌شود (بدون تایپ دستی)
+ */
+@Composable
+fun PersianDateSelectorCard(
+    persianDate: String,
+    label: String,
+    onDateSelected: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = rememberAppStrings()
+    var showPicker by remember { mutableStateOf(false) }
+
+    if (showPicker) {
+        PersianCalendarGridPickerDialog(
+            initialDateStr = persianDate,
+            title = label,
+            onDismiss = { showPicker = false },
+            onConfirm = { picked ->
+                onDateSelected(picked)
+                showPicker = false
+            }
+        )
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { showPicker = true }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = formatUntilDateDisplay(persianDate, strings.isFa),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Icon(
+                Icons.Default.ArrowDropDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -947,6 +1673,7 @@ fun AddEventDialog(
     var reminderOption by remember { mutableStateOf("همزمان با رویداد") }
     var category by remember { mutableStateOf("کاری") }
     var selectedColor by remember { mutableStateOf("#3B82F6") }
+    var showMoreOptions by remember { mutableStateOf(false) }
 
     val categories = listOf("کاری", "شخصی", "مهم", "جلسه", "یادآوری")
     val reminderOptions = listOf("بدون زنگ", "همزمان با رویداد", "۵ دقیقه قبل", "۱۰ دقیقه قبل", "۱۵ دقیقه قبل", "۳۰ دقیقه قبل", "۱ ساعت قبل", "۱ روز قبل")
@@ -974,10 +1701,19 @@ fun AddEventDialog(
             }
         },
         text = {
+            val dialogScrollState = rememberScrollState()
+            LaunchedEffect(showMoreOptions) {
+                if (showMoreOptions) {
+                    delay(110)
+                    dialogScrollState.animateScrollTo(dialogScrollState.maxValue)
+                    delay(170)
+                    dialogScrollState.animateScrollTo(dialogScrollState.maxValue)
+                }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(dialogScrollState),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
@@ -992,37 +1728,15 @@ fun AddEventDialog(
                         .testTag("event_title_input")
                 )
 
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text(if (strings.isFa) "توضیحات رویداد (اختیاری)" else "Description (optional)") },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = modernDialogTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
+                PersianDateSelectorCard(
+                    persianDate = persianDate,
+                    label = if (strings.isFa) "تاریخ رویداد (شمسی)" else "Event Date (Solar)",
+                    onDateSelected = { persianDate = it }
                 )
 
-                OutlinedTextField(
-                    value = persianDate,
-                    onValueChange = { persianDate = it },
-                    label = { Text(if (strings.isFa) "تاریخ شمسی (مثال: ۱۴۰۵/۰۱/۱۵)" else "Solar Date (e.g. 1405/01/15)") },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = modernDialogTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // کارت زمان و تکرار رویداد
+                // کارت زمان و یادآوری رویداد
                 DialogSectionCard(
-                    title = if (strings.isFa) "زمان و تکرار رویداد:" else "Time & Recurrence:",
+                    title = if (strings.isFa) "زمان و یادآوری:" else "Time & Reminder:",
                     icon = Icons.Default.Schedule
                 ) {
                     // All-day switch
@@ -1031,12 +1745,12 @@ fun AddEventDialog(
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (strings.isFa) "رویداد تمام‌روز (بدون ساعت خاص)" else "All-day event (no specific time)",
+                            text = if (strings.isFa) "رویداد تمام‌روز" else "All-day event",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1045,6 +1759,76 @@ fun AddEventDialog(
                             onCheckedChange = { isAllDay = it }
                         )
                     }
+
+                    if (!isAllDay) {
+                        // Simple Clean Persian Time Picker
+                        PersianTimePicker(
+                            initialHour = 10,
+                            initialMinute = 0,
+                            onTimeChange = { _, _, formatted -> eventTime = formatted },
+                            label = if (strings.isFa) "ساعت برگزاری رویداد" else "Event Time"
+                        )
+
+                        // Reminder Alarm Selection (Slider)
+                        EventReminderSlider(
+                            selectedOption = reminderOption,
+                            reminderOptions = reminderOptions,
+                            isFa = strings.isFa,
+                            onOptionSelected = { reminderOption = it }
+                        )
+                    }
+                }
+
+                // دکمه باز/بسته‌شدن جزئیات بیشتر (توضیحات، تکرار، دسته، رنگ) برای کوتاه ماندن منو
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showMoreOptions = !showMoreOptions }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (strings.isFa) "جزئیات بیشتر (توضیحات، تکرار، دسته، رنگ)" else "More options (notes, repeat, category, color)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Icon(
+                            imageVector = if (showMoreOptions) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showMoreOptions,
+                    enter = expandVertically(animationSpec = tween(250)) + fadeIn(animationSpec = tween(200)),
+                    exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text(if (strings.isFa) "توضیحات رویداد (اختیاری)" else "Description (optional)") },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = modernDialogTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     // باکس تکرار رویداد با قابلیت سفارشی‌سازی کامل
                     Surface(
@@ -1126,95 +1910,65 @@ fun AddEventDialog(
                         }
                     }
 
-                    if (!isAllDay) {
-                        // Simple Clean Persian Time Picker
-                        PersianTimePicker(
-                            initialHour = 10,
-                            initialMinute = 0,
-                            onTimeChange = { _, _, formatted -> eventTime = formatted },
-                            label = if (strings.isFa) "ساعت برگزاری رویداد" else "Event Time"
-                        )
-
-                        // Reminder Alarm Selection
-                        Text(
-                            text = if (strings.isFa) "⏰ زنگ و زمان یادآوری هشدار:" else "⏰ Reminder & Alarm:",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                    // کارت دسته‌بندی
+                    DialogSectionCard(
+                        title = if (strings.isFa) "دسته‌بندی رویداد:" else "Event Category:",
+                        icon = Icons.Default.Category
+                    ) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            reminderOptions.forEach { option ->
+                            categories.forEach { cat ->
                                 ModernDialogFilterChip(
-                                    selected = reminderOption == option,
-                                    onClick = { reminderOption = option },
-                                    label = reminderOptionLabel(option, strings.isFa),
-                                    fontSize = 10.sp
+                                    selected = category == cat,
+                                    onClick = { category = cat },
+                                    label = eventCategoryLabel(cat, strings.isFa),
+                                    fontSize = 11.sp
                                 )
                             }
                         }
                     }
-                }
 
-                // کارت دسته‌بندی
-                DialogSectionCard(
-                    title = if (strings.isFa) "دسته‌بندی رویداد:" else "Event Category:",
-                    icon = Icons.Default.Category
-                ) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    // کارت رنگ نشانگر
+                    DialogSectionCard(
+                        title = if (strings.isFa) "رنگ نشانگر رویداد:" else "Event Marker Color:",
+                        icon = Icons.Default.Palette
                     ) {
-                        categories.forEach { cat ->
-                            ModernDialogFilterChip(
-                                selected = category == cat,
-                                onClick = { category = cat },
-                                label = eventCategoryLabel(cat, strings.isFa),
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-
-                // کارت رنگ نشانگر
-                DialogSectionCard(
-                    title = if (strings.isFa) "رنگ نشانگر رویداد:" else "Event Marker Color:",
-                    icon = Icons.Default.Palette
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        colors.forEach { hex ->
-                            val col = parseColor(hex)
-                            val isSelected = selectedColor == hex
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(col)
-                                    .clickable { selectedColor = hex }
-                                    .border(
-                                        width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.35f),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            colors.forEach { hex ->
+                                val col = parseColor(hex)
+                                val isSelected = selectedColor == hex
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(col)
+                                        .clickable { selectedColor = hex }
+                                        .border(
+                                            width = if (isSelected) 2.5.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.35f),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -1326,22 +2080,10 @@ fun EditEventDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
-                    value = persianDate,
-                    onValueChange = { persianDate = it },
-                    label = { Text(if (strings.isFa) "تاریخ شمسی" else "Solar Date") },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = modernDialogTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
+                PersianDateSelectorCard(
+                    persianDate = persianDate,
+                    label = if (strings.isFa) "تاریخ رویداد (شمسی)" else "Event Date (Solar)",
+                    onDateSelected = { persianDate = it }
                 )
 
                 // کارت زمان و یادآوری رویداد
@@ -1413,26 +2155,13 @@ fun EditEventDialog(
                             label = if (strings.isFa) "ساعت برگزاری رویداد" else "Event Time"
                         )
 
-                        // Reminder Alarm Selection
-                        Text(
-                            text = if (strings.isFa) "⏰ زمان زنگ و یادآوری هشدار:" else "⏰ Reminder & Alarm:",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold
+                        // Reminder Alarm Selection (Slider)
+                        EventReminderSlider(
+                            selectedOption = reminderOption,
+                            reminderOptions = reminderOptions,
+                            isFa = strings.isFa,
+                            onOptionSelected = { reminderOption = it }
                         )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            reminderOptions.forEach { option ->
-                                ModernDialogFilterChip(
-                                    selected = reminderOption == option,
-                                    onClick = { reminderOption = option },
-                                    label = reminderOptionLabel(option, strings.isFa),
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -2012,41 +2741,54 @@ fun AddTaskDialog(
                         .testTag("task_title_input")
                 )
 
-                OutlinedTextField(
-                    value = dueDate,
-                    onValueChange = { dueDate = it },
-                    label = { Text(if (strings.isFa) "تاریخ موعد (شمسی)" else "Due Date (Solar)") },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = modernDialogTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
+                PersianDateSelectorCard(
+                    persianDate = dueDate,
+                    label = if (strings.isFa) "تاریخ موعد (شمسی)" else "Due Date (Solar)",
+                    onDateSelected = { dueDate = it }
                 )
 
-                // کارت انتخاب اولویت
+                // کارت انتخاب اولویت (همگی در یک ردیف مرتب و هم‌اندازه)
                 DialogSectionCard(
                     title = if (strings.isFa) "اولویت انجام:" else "Task Priority:",
                     icon = Icons.Default.Flag
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         priorities.forEach { prio ->
-                            ModernDialogFilterChip(
-                                selected = priority == prio,
-                                onClick = { priority = prio },
-                                label = strings.taskPriority(prio),
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f)
-                            )
+                            val isSelected = priority == prio
+                            Surface(
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { priority = prio }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = strings.taskPriority(prio),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2140,41 +2882,54 @@ fun EditTaskDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
-                    value = dueDate,
-                    onValueChange = { dueDate = it },
-                    label = { Text(if (strings.isFa) "تاریخ موعد (شمسی)" else "Due Date (Solar)") },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = modernDialogTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
+                PersianDateSelectorCard(
+                    persianDate = dueDate,
+                    label = if (strings.isFa) "تاریخ موعد (شمسی)" else "Due Date (Solar)",
+                    onDateSelected = { dueDate = it }
                 )
 
-                // کارت انتخاب اولویت
+                // کارت انتخاب اولویت (همگی در یک ردیف مرتب و هم‌اندازه)
                 DialogSectionCard(
                     title = if (strings.isFa) "اولویت انجام:" else "Task Priority:",
                     icon = Icons.Default.Flag
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         priorities.forEach { prio ->
-                            ModernDialogFilterChip(
-                                selected = priority == prio,
-                                onClick = { priority = prio },
-                                label = strings.taskPriority(prio),
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f)
-                            )
+                            val isSelected = priority == prio
+                            Surface(
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { priority = prio }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = strings.taskPriority(prio),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2367,9 +3122,48 @@ fun AddNoteDialog(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(onClick = {
-                        showNoteReminderPicker(contextAdd, reminderAt) { picked -> reminderAt = picked }
-                    }) {
+                    var showNoteReminderDatePicker by remember { mutableStateOf(false) }
+                    if (showNoteReminderDatePicker) {
+                        val remCal = remember(reminderAt) {
+                            java.util.Calendar.getInstance().apply {
+                                if (reminderAt > 0) timeInMillis = reminderAt else add(java.util.Calendar.HOUR_OF_DAY, 1)
+                            }
+                        }
+                        val initJalali = remember(remCal) {
+                            PersianCalendarHelper.gregorianToJalali(
+                                remCal.get(java.util.Calendar.YEAR),
+                                remCal.get(java.util.Calendar.MONTH) + 1,
+                                remCal.get(java.util.Calendar.DAY_OF_MONTH)
+                            ).formatted
+                        }
+                        PersianCalendarGridPickerDialog(
+                            initialDateStr = initJalali,
+                            title = if (strings.isFa) "تاریخ یادآور یادداشت" else "Note Reminder Date",
+                            startWithYearFirst = true,
+                            onDismiss = { showNoteReminderDatePicker = false },
+                            onConfirm = { pickedJalali ->
+                                showNoteReminderDatePicker = false
+                                val parts = PersianCalendarHelper.normalizePersianDate(pickedJalali).split("/").mapNotNull { it.toIntOrNull() }
+                                if (parts.size == 3) {
+                                    val gDate = PersianCalendarHelper.jalaliToGregorian(parts[0], parts[1], parts[2])
+                                    android.app.TimePickerDialog(
+                                        contextAdd,
+                                        { _, hour, minute ->
+                                            val picked = java.util.Calendar.getInstance().apply {
+                                                set(gDate.year, gDate.month - 1, gDate.day, hour, minute, 0)
+                                                set(java.util.Calendar.MILLISECOND, 0)
+                                            }
+                                            reminderAt = picked.timeInMillis
+                                        },
+                                        remCal.get(java.util.Calendar.HOUR_OF_DAY),
+                                        remCal.get(java.util.Calendar.MINUTE),
+                                        true
+                                    ).show()
+                                }
+                            }
+                        )
+                    }
+                    IconButton(onClick = { showNoteReminderDatePicker = true }) {
                         Icon(
                             Icons.Default.Notifications,
                             contentDescription = if (strings.isFa) "یادآور" else "Reminder",
@@ -2902,9 +3696,48 @@ fun EditNoteDialog(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(onClick = {
-                        showNoteReminderPicker(contextEdit, reminderAt) { picked -> reminderAt = picked }
-                    }) {
+                    var showNoteReminderDatePicker by remember { mutableStateOf(false) }
+                    if (showNoteReminderDatePicker) {
+                        val remCal = remember(reminderAt) {
+                            java.util.Calendar.getInstance().apply {
+                                if (reminderAt > 0) timeInMillis = reminderAt else add(java.util.Calendar.HOUR_OF_DAY, 1)
+                            }
+                        }
+                        val initJalali = remember(remCal) {
+                            PersianCalendarHelper.gregorianToJalali(
+                                remCal.get(java.util.Calendar.YEAR),
+                                remCal.get(java.util.Calendar.MONTH) + 1,
+                                remCal.get(java.util.Calendar.DAY_OF_MONTH)
+                            ).formatted
+                        }
+                        PersianCalendarGridPickerDialog(
+                            initialDateStr = initJalali,
+                            title = if (strings.isFa) "تاریخ یادآور یادداشت" else "Note Reminder Date",
+                            startWithYearFirst = true,
+                            onDismiss = { showNoteReminderDatePicker = false },
+                            onConfirm = { pickedJalali ->
+                                showNoteReminderDatePicker = false
+                                val parts = PersianCalendarHelper.normalizePersianDate(pickedJalali).split("/").mapNotNull { it.toIntOrNull() }
+                                if (parts.size == 3) {
+                                    val gDate = PersianCalendarHelper.jalaliToGregorian(parts[0], parts[1], parts[2])
+                                    android.app.TimePickerDialog(
+                                        contextEdit,
+                                        { _, hour, minute ->
+                                            val picked = java.util.Calendar.getInstance().apply {
+                                                set(gDate.year, gDate.month - 1, gDate.day, hour, minute, 0)
+                                                set(java.util.Calendar.MILLISECOND, 0)
+                                            }
+                                            reminderAt = picked.timeInMillis
+                                        },
+                                        remCal.get(java.util.Calendar.HOUR_OF_DAY),
+                                        remCal.get(java.util.Calendar.MINUTE),
+                                        true
+                                    ).show()
+                                }
+                            }
+                        )
+                    }
+                    IconButton(onClick = { showNoteReminderDatePicker = true }) {
                         Icon(
                             Icons.Default.Notifications,
                             contentDescription = if (strings.isFa) "یادآور" else "Reminder",

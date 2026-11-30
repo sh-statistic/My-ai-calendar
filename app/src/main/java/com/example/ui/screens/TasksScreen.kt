@@ -461,17 +461,17 @@ fun TasksScreen(
             }
         }
 
-        // دکمهٔ شناور گوشهٔ صفحه: هوش مصنوعی (جای دکمهٔ + قبلی؛ افزودن وظیفه از دکمهٔ داخل صفحه است)
+        // دکمهٔ شناور گوشهٔ صفحه: افزودن وظیفه (+)
         FloatingActionButton(
-            onClick = onOpenAiChat,
+            onClick = { showAddTaskDialog = true },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
-                .testTag("fab_ai_chat")
+                .testTag("fab_add_task")
         ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = strings.navAiChat)
+            Icon(Icons.Default.Add, contentDescription = strings.addTask)
         }
     }
 

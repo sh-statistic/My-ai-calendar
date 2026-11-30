@@ -75,10 +75,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -156,8 +158,8 @@ fun getJalaliWeekOfYear(year: Int, month: Int, day: Int): Int {
     return (doy - 1 + startDow) / 7 + 1
 }
 
-// نگه‌داشتنِ لازم برای باز شدن صفحهٔ روز در نمای هفتگی: عمداً از نگه‌داشتنِ معمول سیستم طولانی‌تر است
-private const val WEEK_DAY_HOLD_MILLIS = 800L
+// نگه‌داشتنِ لازم برای باز شدن صفحهٔ روز در نمای هفتگی (سریع و دقیق)
+private const val WEEK_DAY_HOLD_MILLIS = 150L
 
 // لمس کوتاه فقط روز را انتخاب می‌کند؛ صفحهٔ روز (افزودن رویداد و وظیفه) فقط با نگه‌داشتنِ طولانی باز می‌شود
 // تا با هر لمس ساده‌ای نپرد. رد شدن انگشت از حد لغزش یعنی «ورق زدن» و هیچ عملی انجام نمی‌شود.
@@ -208,7 +210,7 @@ private suspend fun PointerInputScope.detectDayHoldGestures(onTap: () -> Unit, o
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun WeeklyNotebookCalendarView(
     viewModel: MainViewModel,
@@ -583,54 +585,142 @@ fun WeeklyNotebookCalendarView(
                                         )
                                     }
 
-                                    // User plans preview (Clean separate line, aligned to right/start)
+                                    // User plans preview: اولویت کامل با رویدادها، بدون سرریز و بریدگی در تعداد بالا
                                     if (userPlansCount > 0) {
-                                        Row(
+                                        val orderedPlans: List<Pair<Boolean, Any>> =
+                                            dayEvents.map { true to (it as Any) } + dayTasks.map { false to (it as Any) }
+                                        val maxLinesAllowed = if (occasions.isNotEmpty()) 1 else 2
+                                        val maxVisible = if (maxLinesAllowed == 1) 2 else 4
+                                        val visiblePlans = orderedPlans.take(maxVisible)
+                                        val hiddenCount = (userPlansCount - visiblePlans.size).coerceAtLeast(0)
+
+                                        val row1Plans = visiblePlans.take(2)
+                                        val row2Plans = if (maxLinesAllowed == 2) visiblePlans.drop(2).take(2) else emptyList()
+
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(top = if (occasions.isNotEmpty()) 2.dp else 0.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            if (dayEvents.isNotEmpty()) {
-                                                Surface(
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                                                    shape = RoundedCornerShape(3.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "📌 ${dayEvents.first().title}",
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                                    )
+                                            @Composable
+                                            fun PlanRowItem(item: Pair<Boolean, Any>, modifier: Modifier = Modifier) {
+                                                val isEv = item.first
+                                                if (isEv) {
+                                                    val ev = item.second as EventEntity
+                                                    val dotColor = remember(ev.colorHex) { parseColor(ev.colorHex) }
+                                                    Surface(
+                                                        color = dotColor.copy(alpha = if (isDarkTheme) 0.22f else 0.14f),
+                                                        border = BorderStroke(0.6.dp, dotColor.copy(alpha = 0.45f)),
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        modifier = modifier
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(5.dp)
+                                                                    .background(dotColor, CircleShape)
+                                                            )
+                                                            Text(
+                                                                text = ev.title,
+                                                                fontSize = 8.5.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    val t = item.second as TaskEntity
+                                                    val taskTint = MaterialTheme.colorScheme.tertiary
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDarkTheme) 0.5f else 0.7f),
+                                                        border = BorderStroke(0.6.dp, taskTint.copy(alpha = 0.35f)),
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        modifier = modifier
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Check,
+                                                                contentDescription = null,
+                                                                tint = taskTint,
+                                                                modifier = Modifier.size(8.dp)
+                                                            )
+                                                            Text(
+                                                                text = t.title,
+                                                                fontSize = 8.5.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = if (t.isCompleted) 0.55f else 1f),
+                                                                textDecoration = if (t.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
-                                            if (dayTasks.isNotEmpty()) {
-                                                Surface(
-                                                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
-                                                    shape = RoundedCornerShape(3.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "✓ ${dayTasks.first().title}",
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                                    )
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                row1Plans.forEach { plan ->
+                                                    PlanRowItem(plan, modifier = Modifier.weight(1f, fill = false))
+                                                }
+                                                if (row2Plans.isEmpty() && hiddenCount > 0) {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                                        shape = RoundedCornerShape(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "+${strings.formatDigits(hiddenCount.toString())}",
+                                                            fontSize = 8.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
-                                            if (userPlansCount > 2) {
-                                                Text(
-                                                    text = "+${userPlansCount - 2}",
-                                                    fontSize = 8.sp,
-                                                    fontWeight = FontWeight.Black,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
+
+                                            if (row2Plans.isNotEmpty()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    row2Plans.forEach { plan ->
+                                                        PlanRowItem(plan, modifier = Modifier.weight(1f, fill = false))
+                                                    }
+                                                    if (hiddenCount > 0) {
+                                                        Surface(
+                                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                                            shape = RoundedCornerShape(4.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = "+${strings.formatDigits(hiddenCount.toString())}",
+                                                                fontSize = 8.sp,
+                                                                fontWeight = FontWeight.Black,
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     } else if (occasions.isEmpty()) {
@@ -681,8 +771,10 @@ fun WeeklyNotebookCalendarView(
             }
         }
 
-        // 3. Interactive Day Detail Modal Bottom Sheet (اوقات شرعی، ویرایش مناسبت، کارهای روز، افزودن رویداد و وظیفه)
+        // 3. Interactive Day Detail Modal Bottom Sheet (باز شدن همیشگی در نصف صفحه + اسکرول روان داخلی)
         sheetDate?.let { date ->
+            val screenHeightDp = LocalConfiguration.current.screenHeightDp
+            val sheetFixedHeight = (screenHeightDp * 0.56f).dp.coerceIn(340.dp, 500.dp)
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             val sheetEvents = eventDatesMap[date.formatted].orEmpty()
             val sheetTasks = taskDatesMap[date.formatted].orEmpty()
@@ -710,7 +802,8 @@ fun WeeklyNotebookCalendarView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .height(sheetFixedHeight)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                         .testTag("day_detail_bottom_sheet"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -745,198 +838,234 @@ fun WeeklyNotebookCalendarView(
                         }
                     }
 
-                    // 1. Prayer Times for Selected Date (درخواست کاربر: اول اوقات شرعی)
-                    PrayerTimesCard(viewModel = viewModel)
-
-                    // 2. Day Tasks & Events Section (درخواست کاربر: بعد از اوقات شرعی، قسمت وظایف و رویداد)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // کل محتوای شیت در یک LazyColumn یکپارچه داخل کادر نصفه‌صفحه تا با اسکرول کاربر، فقط متن‌ها و باکس‌ها داخل همین پنجره اسکرول شوند
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
-                            onClick = {
-                                sheetDate = null
-                                onAddEventClick(date)
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.addEvent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        // 1. اوقات شرعی
+                        item {
+                            PrayerTimesCard(viewModel = viewModel)
                         }
 
-                        Button(
-                            onClick = {
-                                sheetDate = null
-                                onAddTaskClick(date)
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.addTask, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    // Day Plans & Tasks List
-                    if (sheetEvents.isEmpty() && sheetTasks.isEmpty()) {
-                        Text(
-                            text = strings.noPlansForDay,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(if ((sheetEvents.size + sheetTasks.size) > 2) 160.dp else 100.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            items(sheetEvents, key = { it.id }) { ev ->
-                                EventItemCard(
-                                    event = ev,
-                                    onClick = {
-                                        sheetDate = null
-                                        onEditEventClick(ev)
-                                    },
-                                    onEdit = {
-                                        sheetDate = null
-                                        onEditEventClick(ev)
-                                    },
-                                    onDelete = { viewModel.deleteEvent(ev.id) }
-                                )
-                            }
-                            items(sheetTasks, key = { it.id }) { t ->
-                                TaskItemCard(
-                                    task = t,
-                                    onToggle = { isChecked -> viewModel.toggleTask(t.id, isChecked) },
-                                    onEdit = {
-                                        sheetDate = null
-                                        onEditTaskClick(t)
-                                    },
-                                    onDelete = { viewModel.deleteTask(t.id) }
-                                )
-                            }
-                        }
-                    }
-
-                    // 3. Occasions Box with Edit / Add Button (درخواست کاربر: در آخر قسمت مناسبت)
-                    Surface(
-                        color = if (isSheetHoliday) {
-                            if (isDarkTheme) Color(0xFF331414) else Color(0xFFFEE2E2)
-                        } else {
-                            if (isDarkTheme) Color(0xFF162A22) else Color(0xFFF0FDF4)
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSheetHoliday) Color(0xFFF87171).copy(alpha = 0.5f) else Color(0xFF34D399).copy(alpha = 0.5f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        // 2. باکس مناسبت‌های این روز (بالای دکمه‌های ثبت رویداد و وظیفه)
+                        item {
+                            Surface(
+                                color = if (isSheetHoliday) {
+                                    if (isDarkTheme) Color(0xFF331414) else Color(0xFFFEE2E2)
+                                } else {
+                                    if (isDarkTheme) Color(0xFF162A22) else Color(0xFFF0FDF4)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSheetHoliday) Color(0xFFF87171).copy(alpha = 0.5f) else Color(0xFF34D399).copy(alpha = 0.5f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = if (isSheetHoliday) MaterialTheme.colorScheme.error else Color(0xFF10B981),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = strings.occasionsOfDayTitle,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSheetHoliday) MaterialTheme.colorScheme.error else Color(0xFF166534)
-                                    )
-                                }
-
-                                // دکمه ثبت مناسبت دلخواه برای این روز
-                                Surface(
-                                    color = if (isDarkTheme) Color(0xFF2DD4BF).copy(alpha = 0.15f) else Color(0xFF16A34A).copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.clickable { showAddOccasionDialog = true }
-                                ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, tint = if (isDarkTheme) Color(0xFF2DD4BF) else Color(0xFF16A34A), modifier = Modifier.size(12.dp))
-                                        Spacer(modifier = Modifier.width(2.dp))
-                                        Text(strings.addOccasion, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = if (isDarkTheme) Color(0xFF2DD4BF) else Color(0xFF166534))
-                                    }
-                                }
-                            }
-
-                            if (sheetOccasions.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                sheetOccasions.forEach { occ ->
-                                    val isCustom = occ.customMonth != -1
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 1.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "• ${occ.title}",
-                                            fontSize = 11.sp,
-                                            fontWeight = if (occ.isHoliday) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (occ.isHoliday) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f)
-                                        )
-
-                                        // دکمه ویرایش مناسبت (درخواست کاربر)
-                                        IconButton(
-                                            onClick = { occasionToEdit = occ },
-                                            modifier = Modifier.size(22.dp)
-                                        ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
-                                                Icons.Default.Edit,
-                                                contentDescription = strings.edit,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(13.dp)
+                                                Icons.Default.Star,
+                                                contentDescription = null,
+                                                tint = if (isSheetHoliday) MaterialTheme.colorScheme.error else Color(0xFF10B981),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.occasionsOfDayTitle,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSheetHoliday) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    if (isDarkTheme) Color(0xFF6EE7B7) else Color(0xFF166534)
+                                                }
                                             )
                                         }
 
-                                        if (isCustom) {
-                                            IconButton(
-                                                onClick = {
-                                                    PersianOccasionsHelper.removeCustomOccasion(context, occ)
-                                                    viewModel.refreshOccasions()
-                                                    viewModel.setSelectedDate(date)
-                                                },
-                                                modifier = Modifier.size(22.dp)
+                                        // دکمه ثبت مناسبت دلخواه برای این روز
+                                        Surface(
+                                            color = if (isDarkTheme) Color(0xFF2DD4BF).copy(alpha = 0.15f) else Color(0xFF16A34A).copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.clickable { showAddOccasionDialog = true }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(
-                                                    Icons.Default.Delete,
-                                                    contentDescription = strings.delete,
-                                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                                    modifier = Modifier.size(13.dp)
+                                                Icon(Icons.Default.Add, contentDescription = null, tint = if (isDarkTheme) Color(0xFF2DD4BF) else Color(0xFF16A34A), modifier = Modifier.size(12.dp))
+                                                Spacer(modifier = Modifier.width(2.dp))
+                                                Text(strings.addOccasion, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = if (isDarkTheme) Color(0xFF2DD4BF) else Color(0xFF166534))
+                                            }
+                                        }
+                                    }
+
+                                    if (sheetOccasions.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        sheetOccasions.forEach { occ ->
+                                            val isCustom = occ.customMonth != -1
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 1.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "• ${occ.title}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (occ.isHoliday) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (occ.isHoliday) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.weight(1f)
                                                 )
+
+                                                IconButton(
+                                                    onClick = { occasionToEdit = occ },
+                                                    modifier = Modifier.size(22.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Edit,
+                                                        contentDescription = strings.edit,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+
+                                                if (isCustom) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            PersianOccasionsHelper.removeCustomOccasion(context, occ)
+                                                            viewModel.refreshOccasions()
+                                                            viewModel.setSelectedDate(date)
+                                                        },
+                                                        modifier = Modifier.size(22.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Delete,
+                                                            contentDescription = strings.delete,
+                                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                        // 3. دکمه‌های ثبت رویداد جدید و افزودن وظیفه
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        sheetDate = null
+                                        onAddEventClick(date)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.addEvent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+
+                                Button(
+                                    onClick = {
+                                        sheetDate = null
+                                        onAddTaskClick(date)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.addTask, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        // 4. لیست رویدادها و وظایف روز با تیتر تفکیک در تعداد بالا
+                        if (sheetEvents.isEmpty() && sheetTasks.isEmpty()) {
+                            item {
+                                Text(
+                                    text = strings.noPlansForDay,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        } else {
+                            if (sheetEvents.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = if (strings.isFa) "رویدادها (${strings.formatDigits(sheetEvents.size.toString())})" else "Events (${sheetEvents.size})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                                items(sheetEvents, key = { "ev_${it.id}" }) { ev ->
+                                    EventItemCard(
+                                        event = ev,
+                                        onClick = {
+                                            sheetDate = null
+                                            onEditEventClick(ev)
+                                        },
+                                        onEdit = {
+                                            sheetDate = null
+                                            onEditEventClick(ev)
+                                        },
+                                        onDelete = { viewModel.deleteEvent(ev.id) }
+                                    )
+                                }
+                            }
+                            if (sheetTasks.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = if (strings.isFa) "وظایف (${strings.formatDigits(sheetTasks.size.toString())})" else "Tasks (${sheetTasks.size})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                                items(sheetTasks, key = { "task_${it.id}" }) { t ->
+                                    TaskItemCard(
+                                        task = t,
+                                        onToggle = { isChecked -> viewModel.toggleTask(t.id, isChecked) },
+                                        onEdit = {
+                                            sheetDate = null
+                                            onEditTaskClick(t)
+                                        },
+                                        onDelete = { viewModel.deleteTask(t.id) }
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
                 }
             }
         }

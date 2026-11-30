@@ -227,13 +227,18 @@ class EventAlarmService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val fullScreenIntent = Intent(this, EventAlarmActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+            putExtra(EXTRA_EVENT_ID, eventId)
+            putExtra(EXTRA_EVENT_TITLE, title)
+            putExtra(EXTRA_EVENT_DESC, message)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             this,
             eventId.hashCode(),
-            openAppIntent,
+            fullScreenIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 

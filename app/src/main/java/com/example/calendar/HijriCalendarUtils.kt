@@ -30,7 +30,8 @@ object HijriCalendarUtils {
         val hijriMonth: Int,   // ماه قمری (۱=محرم ... ۱۲=ذی‌الحجه)
         val hijriDay: Int,     // روز قمری
         val title: String,
-        val isHoliday: Boolean = true
+        val isHoliday: Boolean = true,
+        val startYear: Int = 0 // سال شمسی شروع اعتبار مناسبت (۰ یعنی همیشه معتبر)
     )
 
     /**
@@ -46,7 +47,7 @@ object HijriCalendarUtils {
         // ─── صفر (ماه ۲) ───
         HijriOccasion(2, 20, "اربعین حسینی"),
         HijriOccasion(2, 28, "رحلت حضرت رسول اکرم (ص) و شهادت امام حسن مجتبی (ع)"),
-        HijriOccasion(2, 29, "شهادت حضرت امام رضا (ع)"),
+        // شهادت امام رضا (ع) در آخرین روز ماه صفر (۲۹ یا ۳۰) به صورت پویا در getOccasionsForYear محاسبه می‌شود
 
         // ─── ربیع‌الاول (ماه ۳) ───
         HijriOccasion(3, 8, "شهادت حضرت امام حسن عسکری (ع) و آغاز امامت حضرت مهدی (عج)"),
@@ -123,7 +124,7 @@ object HijriCalendarUtils {
         HijriOccasion(7, 1, "ولادت حضرت امام محمد باقر علیه السلام (57 هـ ق)", isHoliday = false),
         HijriOccasion(7, 1, "شروع ماه رجب", isHoliday = false),
         HijriOccasion(7, 3, "شهادت حضرت امام علی النقی الهادی علیه السلام (254 هـ ق)", isHoliday = false),
-        HijriOccasion(7, 6, "لیلة الرغائب (شب آرزوها)", isHoliday = false),
+        // لیلة الرغائب (اولین پنجشنبه ماه رجب) به صورت پویا در getOccasionsForYear محاسبه می‌شود
         HijriOccasion(7, 10, "ولادت حضرت امام محمد تقی علیه السلام (جواد الائمه) (195 هـ ق)", isHoliday = false),
         HijriOccasion(7, 13, "آغاز ایام البیض (اعتکاف)", isHoliday = false),
         HijriOccasion(7, 15, "ارتحال حضرت زینب سلام الله علیها (62 هـ ق)", isHoliday = false),
@@ -142,7 +143,6 @@ object HijriCalendarUtils {
         HijriOccasion(8, 19, "غزوه بنی المصطلق(6 هـ ق)", isHoliday = false),
         // ─── رمضان (غیرتعطیل) ───
         HijriOccasion(9, 1, "شروع ماه رمضان", isHoliday = false),
-        HijriOccasion(9, 7, "روز جهانی قدس (آخرین جمعه ماه رمضان)", isHoliday = false),
         HijriOccasion(9, 10, "وفات حضرت خدیجه کبری سلام الله علیها (3 سال قبل از هجرت)", isHoliday = false),
         HijriOccasion(9, 15, "ولادت حضرت امام حسن مجتبی علیه السلام (3هـ ق)", isHoliday = false),
         HijriOccasion(9, 15, "روز اکرام و تکریم خیرین", isHoliday = false),
@@ -171,12 +171,12 @@ object HijriCalendarUtils {
         HijriOccasion(11, 23, "شهادت حضرت امام رضا علیه السلام به روایتی (202 هـ ق)", isHoliday = false),
         HijriOccasion(11, 23, "غزوه بنی قریظه", isHoliday = false),
         HijriOccasion(11, 25, "روز دحوالارض-حرکت امام رضا از مدینه به سمت خراسان(200 هـ ق)", isHoliday = false),
-        HijriOccasion(11, 29, "شهادت حضرت امام محمد تقی علیه السلام (جواد الائمه)  (220 هـ ق)", isHoliday = false),
+        // شهادت امام جواد (ع) در آخرین روز ماه ذی‌القعده (۲۹ یا ۳۰) به صورت پویا در getOccasionsForYear محاسبه می‌شود
         // ─── ذی‌الحجه (غیرتعطیل) ───
         HijriOccasion(12, 1, "روز ازدواج", isHoliday = false),
         HijriOccasion(12, 1, "سالروز ازدواج حضرت امام علی علیه السلام و حضرت فاطمه سلام االله علیها ( 2 هـ ق)", isHoliday = false),
         HijriOccasion(12, 3, "ورود پیامبر اکرم (صلی الله علیه و آله)به مکه در سفر حجه الوداع(10 هـ ق)", isHoliday = false),
-        HijriOccasion(12, 6, "شهادت مظلومانه زائران خانه خدا به دست ماموران آل سعود (1366 ه ش برابر با 6 ذی الحجه 1407 هـ ق)", isHoliday = false),
+        HijriOccasion(12, 6, "شهادت مظلومانه زائران خانه خدا به دست ماموران آل سعود (1366 ه ش برابر با 6 ذی الحجه 1407 هـ ق)", isHoliday = false, startYear = 1366),
         HijriOccasion(12, 7, "شهادت حضرت  امام محمد باقر علیه السلام (114 هـ ق)", isHoliday = false),
         HijriOccasion(12, 8, "حرکت حضرت امام حسین علیه السلام از مکه بسوی کربلا (60 هـ ق)", isHoliday = false),
         HijriOccasion(12, 9, "روز عرفه (روز نیایش)", isHoliday = false),
@@ -291,11 +291,173 @@ object HijriCalendarUtils {
         return SimpleDate(year, month, dayOfYear)
     }
 
+    // ========== جدول رصدی تقویم هجری قمری ایران (۱۳۶۴ تا ۱۴۰۵ هجری شمسی) ==========
+
+    private data class LunarYearEntry(
+        val startHijriYear: Int,
+        val startHijriMonth: Int,
+        val startHijriDay: Int,
+        val monthLengths: IntArray
+    )
+
+    private val dynamicLunarTable = java.util.concurrent.ConcurrentHashMap<Int, LunarYearEntry>()
+
+    fun initLunarTable(context: android.content.Context) {
+        if (dynamicLunarTable.isNotEmpty()) return
+        try {
+            val downloaded = OccasionsDownloader.lunarTableFile(context)
+            if (downloaded.exists()) {
+                val downloadedText = runCatching { downloaded.readText() }.getOrNull()
+                if (downloadedText != null && updateDynamicLunarTable(downloadedText)) {
+                    return
+                }
+            }
+            val assetText = context.assets.open("lunar_years.json").bufferedReader().use { it.readText() }
+            updateDynamicLunarTable(assetText)
+        } catch (_: Exception) {
+            // Fall back to BASE_LUNAR_TABLE / tabular algorithm silently
+        }
+    }
+
+    internal fun clearDynamicLunarTable() {
+        dynamicLunarTable.clear()
+        clearCache()
+    }
+
+    fun updateDynamicLunarTable(jsonText: String): Boolean {
+        return try {
+            val root = org.json.JSONObject(jsonText)
+            val parsed = mutableMapOf<Int, LunarYearEntry>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val yearKey = keys.next()
+                val jy = yearKey.toIntOrNull() ?: return false
+                val obj = root.getJSONObject(yearKey)
+                val hYear = obj.getInt("hYear")
+                val hMonth = obj.getInt("hMonth")
+                val hDay = obj.getInt("hDay")
+                if (hYear !in 1300..1700 || hMonth !in 1..12 || hDay !in 1..30) return false
+                val arr = obj.getJSONArray("lengths")
+                if (arr.length() != 13) return false
+                val lengths = IntArray(13) { i ->
+                    val len = arr.getInt(i)
+                    if (len != 29 && len != 30) return false
+                    len
+                }
+                parsed[jy] = LunarYearEntry(hYear, hMonth, hDay, lengths)
+            }
+            dynamicLunarTable.putAll(parsed)
+            clearCache()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getLunarEntry(year: Int): LunarYearEntry? =
+        dynamicLunarTable[year] ?: BASE_LUNAR_TABLE[year]
+
+    private val BASE_LUNAR_TABLE: Map<Int, LunarYearEntry> = mapOf(
+        1364 to LunarYearEntry(1405, 6, 28, intArrayOf(29, 30, 30, 29, 30, 29, 30, 29, 29, 30, 29, 30, 29)),
+        1365 to LunarYearEntry(1406, 7, 10, intArrayOf(30, 30, 29, 30, 29, 30, 30, 29, 30, 29, 29, 30, 29)),
+        1366 to LunarYearEntry(1407, 7, 20, intArrayOf(29, 30, 29, 30, 30, 29, 30, 30, 29, 30, 29, 29, 30)),
+        1367 to LunarYearEntry(1408, 8, 2, intArrayOf(29, 29, 30, 30, 29, 30, 30, 30, 29, 29, 30, 29, 30)),
+        1368 to LunarYearEntry(1409, 8, 13, intArrayOf(30, 29, 29, 30, 30, 29, 30, 30, 29, 30, 29, 30, 29)),
+        1369 to LunarYearEntry(1410, 8, 23, intArrayOf(29, 30, 29, 29, 30, 30, 30, 29, 30, 29, 30, 29, 30)),
+        1370 to LunarYearEntry(1411, 9, 4, intArrayOf(29, 30, 29, 29, 30, 30, 29, 30, 29, 30, 29, 30, 29)),
+        1371 to LunarYearEntry(1412, 9, 16, intArrayOf(29, 30, 30, 29, 30, 29, 30, 29, 29, 30, 29, 30, 29)),
+        1372 to LunarYearEntry(1413, 9, 27, intArrayOf(29, 30, 30, 30, 29, 30, 29, 29, 30, 29, 30, 29, 29)),
+        1373 to LunarYearEntry(1414, 10, 9, intArrayOf(30, 30, 30, 30, 30, 29, 29, 29, 30, 29, 29, 29, 30)),
+        1374 to LunarYearEntry(1415, 10, 20, intArrayOf(30, 30, 30, 30, 30, 29, 30, 29, 29, 30, 29, 29, 30)),
+        1375 to LunarYearEntry(1416, 10, 30, intArrayOf(30, 30, 29, 30, 30, 30, 29, 29, 30, 29, 30, 29, 30)),
+        1376 to LunarYearEntry(1417, 11, 11, intArrayOf(29, 29, 30, 30, 29, 30, 30, 29, 30, 29, 29, 30, 30)),
+        1377 to LunarYearEntry(1418, 11, 22, intArrayOf(30, 29, 29, 30, 29, 30, 29, 30, 30, 29, 29, 30, 30)),
+        1378 to LunarYearEntry(1419, 12, 3, intArrayOf(30, 29, 29, 30, 29, 30, 29, 30, 30, 29, 30, 30, 29)),
+        1379 to LunarYearEntry(1420, 12, 13, intArrayOf(29, 30, 29, 29, 30, 29, 29, 30, 30, 29, 30, 30, 30)),
+        1380 to LunarYearEntry(1421, 12, 25, intArrayOf(30, 29, 30, 29, 29, 30, 29, 29, 30, 29, 30, 30, 30)),
+        1381 to LunarYearEntry(1423, 1, 6, intArrayOf(29, 30, 30, 29, 29, 30, 29, 30, 29, 30, 29, 30, 30)),
+        1382 to LunarYearEntry(1424, 1, 17, intArrayOf(30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30)),
+        1383 to LunarYearEntry(1425, 1, 28, intArrayOf(30, 29, 30, 30, 29, 30, 30, 29, 29, 30, 29, 30, 29)),
+        1384 to LunarYearEntry(1426, 2, 10, intArrayOf(29, 30, 29, 30, 30, 30, 29, 30, 30, 29, 29, 30, 29)),
+        1385 to LunarYearEntry(1427, 2, 20, intArrayOf(29, 29, 30, 29, 30, 30, 30, 29, 30, 29, 30, 29, 30)),
+        1386 to LunarYearEntry(1428, 3, 1, intArrayOf(29, 29, 29, 30, 30, 29, 30, 30, 30, 29, 30, 29, 30)),
+        1387 to LunarYearEntry(1429, 3, 12, intArrayOf(30, 29, 29, 29, 30, 30, 29, 30, 30, 29, 30, 30, 29)),
+        1388 to LunarYearEntry(1430, 3, 23, intArrayOf(29, 29, 30, 29, 30, 29, 29, 30, 30, 29, 30, 30, 29)),
+        1389 to LunarYearEntry(1431, 4, 5, intArrayOf(30, 29, 30, 29, 30, 29, 29, 30, 29, 30, 30, 29, 30)),
+        1390 to LunarYearEntry(1432, 4, 16, intArrayOf(30, 30, 30, 29, 29, 30, 29, 30, 29, 29, 30, 29, 30)),
+        1391 to LunarYearEntry(1433, 4, 27, intArrayOf(30, 30, 30, 29, 30, 29, 30, 29, 30, 29, 29, 30, 29)),
+        1392 to LunarYearEntry(1434, 5, 9, intArrayOf(30, 30, 29, 30, 30, 29, 30, 29, 29, 30, 29, 30, 29)),
+        1393 to LunarYearEntry(1435, 5, 19, intArrayOf(29, 30, 29, 30, 30, 30, 29, 30, 29, 30, 29, 29, 30)),
+        1394 to LunarYearEntry(1436, 5, 30, intArrayOf(30, 29, 30, 29, 30, 29, 30, 30, 29, 30, 30, 29, 30)),
+        1395 to LunarYearEntry(1437, 6, 10, intArrayOf(29, 29, 30, 29, 29, 30, 30, 29, 30, 30, 30, 29, 30)),
+        1396 to LunarYearEntry(1438, 6, 22, intArrayOf(30, 29, 29, 30, 29, 29, 30, 29, 30, 30, 30, 30, 29)),
+        1397 to LunarYearEntry(1439, 7, 3, intArrayOf(30, 29, 29, 30, 29, 29, 30, 29, 30, 30, 30, 29, 30)),
+        1398 to LunarYearEntry(1440, 7, 14, intArrayOf(30, 30, 29, 29, 30, 29, 29, 30, 29, 30, 30, 29, 30)),
+        1399 to LunarYearEntry(1441, 7, 25, intArrayOf(30, 30, 29, 30, 29, 30, 29, 29, 30, 29, 30, 29, 30)),
+        1400 to LunarYearEntry(1442, 8, 7, intArrayOf(30, 29, 30, 30, 29, 29, 30, 30, 29, 29, 30, 29, 30)),
+        1401 to LunarYearEntry(1443, 8, 18, intArrayOf(30, 30, 29, 30, 29, 30, 30, 29, 30, 29, 29, 30, 29)),
+        1402 to LunarYearEntry(1444, 8, 28, intArrayOf(29, 30, 29, 30, 29, 30, 30, 30, 29, 30, 29, 29, 30)),
+        1403 to LunarYearEntry(1445, 9, 9, intArrayOf(29, 30, 29, 29, 30, 30, 30, 29, 30, 30, 29, 30, 29)),
+        1404 to LunarYearEntry(1446, 9, 20, intArrayOf(29, 29, 29, 30, 29, 30, 30, 29, 30, 30, 30, 29, 30)),
+        1405 to LunarYearEntry(1447, 10, 1, intArrayOf(29, 29, 29, 30, 29, 30, 29, 30, 30, 30, 29, 30, 30))
+    )
+
+    private fun persianToObservationalIslamic(year: Int, month: Int, day: Int): SimpleDate? {
+        val entry = getLunarEntry(year) ?: return null
+        val daysPassed = if (month <= 6) (month - 1) * 31 else 186 + (month - 7) * 30
+        var remaining = daysPassed + (day - 1)
+        var hYear = entry.startHijriYear
+        var hMonth = entry.startHijriMonth
+        var hDay = entry.startHijriDay
+        var idx = 0
+
+        while (remaining > 0) {
+            val monthLen = if (idx < entry.monthLengths.size) {
+                entry.monthLengths[idx]
+            } else {
+                val nextEntry = getLunarEntry(year + 1)
+                val nextIdx = idx - entry.monthLengths.size
+                if (nextEntry != null && nextIdx == 0 &&
+                    nextEntry.startHijriYear == hYear && nextEntry.startHijriMonth == hMonth
+                ) {
+                    nextEntry.monthLengths[0]
+                } else {
+                    if (hMonth % 2 == 1 || (hMonth == 12 && isIslamicLeap(hYear))) 30 else 29
+                }
+            }
+            val daysLeftInMonth = monthLen - hDay
+            if (remaining <= daysLeftInMonth) {
+                hDay += remaining
+                remaining = 0
+            } else {
+                remaining -= (daysLeftInMonth + 1)
+                hDay = 1
+                hMonth++
+                idx++
+                if (hMonth > 12) {
+                    hMonth = 1
+                    hYear++
+                }
+            }
+        }
+        return SimpleDate(hYear, hMonth, hDay)
+    }
+
     /**
      * تبدیل تاریخ شمسی به هجری قمری
+     * برای سال‌های ۱۳۶۴ تا ۱۴۰۵ از جدول رصدی دقیق ایران استفاده می‌کند و برای خارج از این بازه
+     * از الگوریتم جدولی اسلامی بهره می‌برد.
      */
     fun persianToIslamic(year: Int, month: Int, day: Int): SimpleDate {
-        return jdnToIslamic(persianToJdn(year, month, day))
+        val offset = HijriOffsetManager.currentOffset
+        if (offset == 0) {
+            persianToObservationalIslamic(year, month, day)?.let { return it }
+            return jdnToIslamic(persianToJdn(year, month, day))
+        }
+        val shiftedJdn = persianToJdn(year, month, day) + offset
+        val shiftedJalali = jdnToPersian(shiftedJdn)
+        persianToObservationalIslamic(shiftedJalali.year, shiftedJalali.month, shiftedJalali.day)?.let { return it }
+        return jdnToIslamic(shiftedJdn)
     }
 
     // ========== توابع کمکی ==========
@@ -335,15 +497,72 @@ object HijriCalendarUtils {
         var month = 1
         var day = 1
         val daysInYear = if (isPersianLeapYear(jalaliYear)) 366 else 365
-        repeat(daysInYear) {
+        val startJdn = persianToJdn(jalaliYear, 1, 1)
+        repeat(daysInYear) { dayIndex ->
             val hijri = persianToIslamic(jalaliYear, month, day)
             byHijriDay[hijri.month to hijri.day]?.let { todays ->
-                val list = result.getOrPut("$month-$day") { mutableListOf() }
-                for (occasion in todays) {
-                    list.add(
+                val valid = todays.filter { it.startYear == 0 || it.startYear <= jalaliYear }
+                if (valid.isNotEmpty()) {
+                    val list = result.getOrPut("$month-$day") { mutableListOf() }
+                    for (occasion in valid) {
+                        list.add(
+                            PersianOccasion(
+                                title = occasion.title,
+                                isHoliday = occasion.isHoliday,
+                                isReligious = true
+                            )
+                        )
+                    }
+                }
+            }
+            val jdn = startJdn + dayIndex
+            // ۱. شهادت امام رضا (ع): آخرین روز ماه صفر (۲۹ یا ۳۰ صفر بر اساس طول ماه)
+            if (hijri.month == 2 && hijri.day >= 29) {
+                val nextJalali = jdnToPersian(jdn + 1L)
+                val nextHijri = persianToIslamic(nextJalali.year, nextJalali.month, nextJalali.day)
+                if (nextHijri.month != 2) {
+                    result.getOrPut("$month-$day") { mutableListOf() }.add(
                         PersianOccasion(
-                            title = occasion.title,
-                            isHoliday = occasion.isHoliday,
+                            title = "شهادت حضرت امام رضا (ع)",
+                            isHoliday = true,
+                            isReligious = true
+                        )
+                    )
+                }
+            }
+            // ۲. لیلة الرغائب: اولین پنجشنبه ماه رجب (شب جمعه اول رجب؛ پنجشنبه = mod 7 == 3L)
+            if (hijri.month == 7 && hijri.day in 1..7 && positiveModulo(jdn, 7L) == 3L) {
+                result.getOrPut("$month-$day") { mutableListOf() }.add(
+                    PersianOccasion(
+                        title = "لیلة الرغائب (شب آرزوها)",
+                        isHoliday = false,
+                        isReligious = true
+                    )
+                )
+            }
+            // ۳. روز جهانی قدس: آخرین جمعه ماه رمضان (جمعه = mod 7 == 4L)
+            if (hijri.month == 9 && positiveModulo(jdn, 7L) == 4L) {
+                val nextWeekJalali = jdnToPersian(jdn + 7L)
+                val nextWeekHijri = persianToIslamic(nextWeekJalali.year, nextWeekJalali.month, nextWeekJalali.day)
+                if (nextWeekHijri.month != 9) {
+                    result.getOrPut("$month-$day") { mutableListOf() }.add(
+                        PersianOccasion(
+                            title = "روز جهانی قدس (آخرین جمعه ماه رمضان)",
+                            isHoliday = false,
+                            isReligious = true
+                        )
+                    )
+                }
+            }
+            // ۴. شهادت امام محمد تقی جوادالائمه (ع): آخرین روز ماه ذی‌القعده (۲۹ یا ۳۰ ذی‌القعده)
+            if (hijri.month == 11 && hijri.day >= 29) {
+                val nextJalali = jdnToPersian(jdn + 1L)
+                val nextHijri = persianToIslamic(nextJalali.year, nextJalali.month, nextJalali.day)
+                if (nextHijri.month != 11) {
+                    result.getOrPut("$month-$day") { mutableListOf() }.add(
+                        PersianOccasion(
+                            title = "شهادت حضرت امام محمد تقی علیه السلام (جواد الائمه)  (220 هـ ق)",
+                            isHoliday = false,
                             isReligious = true
                         )
                     )

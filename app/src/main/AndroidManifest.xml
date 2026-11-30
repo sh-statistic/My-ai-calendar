@@ -88,6 +88,15 @@
             android:excludeFromRecents="true"
             android:theme="@style/Theme.MyApplication" />
 
+        <activity
+            android:name=".alarm.EventAlarmActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.MyApplication" />
+
         <receiver
             android:name=".alarm.NoteReminderReceiver"
             android:enabled="true"

@@ -423,6 +423,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var fajrAlarmJob: Job? = null
 
+    fun updatePrayerAlarms(transform: (FajrAlarmSettings) -> FajrAlarmSettings) {
+        val current = transform(_fajrAlarmSettings.value).copy(cityName = _selectedCity.value.nameFa)
+        _fajrAlarmSettings.value = current
+        fajrAlarmJob?.cancel()
+        fajrAlarmJob = viewModelScope.launch(Dispatchers.IO) {
+            FajrAlarmManager.saveSettings(getApplication(), current)
+        }
+    }
+
     fun updateFajrAlarm(isEnabled: Boolean, offsetMinutes: Int) {
         val prev = _fajrAlarmSettings.value
         if (prev.isEnabled == isEnabled && prev.offsetMinutesBefore == offsetMinutes) {

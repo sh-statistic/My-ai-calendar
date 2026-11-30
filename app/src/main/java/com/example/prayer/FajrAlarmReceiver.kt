@@ -26,18 +26,33 @@ class FajrAlarmReceiver : BroadcastReceiver() {
 
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             // Reschedule alarm after device restart
-            FajrAlarmManager.scheduleFajrAlarm(context)
+            FajrAlarmManager.scheduleAllEnabledAlarms(context)
             return
         }
 
         if (action == ACTION_FAJR_ALARM) {
             val cityName = intent.getStringExtra("cityName") ?: "شهر شما"
             val offsetMinutes = intent.getIntExtra("offsetMinutes", 5)
+            val prayerType = intent.getStringExtra("prayerType") ?: "fajr"
+            val prayerTitle = intent.getStringExtra("prayerTitle") ?: "اذان صبح"
+            val alarmMode = intent.getStringExtra("alarmMode") ?: FajrAlarmSettings.MODE_FULLSCREEN
+            val ringtoneUri = intent.getStringExtra("ringtoneUri") ?: ""
+
+            if (alarmMode == FajrAlarmSettings.MODE_NOTIFICATION) {
+                com.example.data.AppLogger.log(
+                    context,
+                    prayerTitle,
+                    "ارسال اعلان یادآوری $prayerTitle به افق $cityName"
+                )
+                showSimplePrayerNotification(context, cityName, prayerTitle, prayerType, ringtoneUri)
+                FajrAlarmManager.scheduleAllEnabledAlarms(context)
+                return
+            }
 
             com.example.data.AppLogger.log(
                 context,
-                "اذان صبح",
-                "زمان بیدارباش فرارسید (شهر: $cityName). ارسال درخواست اجرای سرویس زنگ ممتد..."
+                prayerTitle,
+                "زمان یادآوری تمام‌صفحه فرارسید ($prayerTitle - شهر: $cityName)."
             )
 
             // Open full-screen alarm activity on lock screen immediately
@@ -48,12 +63,13 @@ class FajrAlarmReceiver : BroadcastReceiver() {
                             Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                     putExtra("cityName", cityName)
                     putExtra("offsetMinutes", offsetMinutes)
+                    putExtra("prayerTitle", prayerTitle)
                 }
                 context.startActivity(fullScreenIntent)
             } catch (e: Exception) {
                 com.example.data.AppLogger.log(
                     context,
-                    "اذان صبح",
+                    prayerTitle,
                     "خطا در باز کردن صفحه بیدارباش: ${e.message}",
                     isSuccess = false
                 )
@@ -64,6 +80,8 @@ class FajrAlarmReceiver : BroadcastReceiver() {
                 this.action = FajrAlarmService.ACTION_START_ALARM
                 putExtra("cityName", cityName)
                 putExtra("offsetMinutes", offsetMinutes)
+                putExtra("prayerTitle", prayerTitle)
+                putExtra("ringtoneUri", ringtoneUri)
             }
 
             try {
@@ -75,7 +93,7 @@ class FajrAlarmReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 com.example.data.AppLogger.log(
                     context,
-                    "اذان صبح",
+                    prayerTitle,
                     "محدودیت اجرای سرویس پس‌زمینه؛ پخش زنگ از طریق اعلان سیستم: ${e.message}",
                     isSuccess = false
                 )
@@ -84,8 +102,65 @@ class FajrAlarmReceiver : BroadcastReceiver() {
             }
 
             // Automatically reschedule tomorrow's alarm dynamically
-            FajrAlarmManager.scheduleFajrAlarm(context)
+            FajrAlarmManager.scheduleAllEnabledAlarms(context)
         }
+    }
+
+    private fun showSimplePrayerNotification(
+        context: Context,
+        cityName: String,
+        prayerTitle: String,
+        prayerType: String,
+        customRingtoneUri: String = ""
+    ) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val soundUri = customRingtoneUri.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val simpleChannelId = if (customRingtoneUri.isNotBlank()) {
+            "hamgam_prayer_simple_${prayerType}_${customRingtoneUri.hashCode()}"
+        } else {
+            "hamgam_prayer_simple_channel"
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                simpleChannelId,
+                "یادآوری ساده اوقات شرعی",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "اعلان ساده هنگام فرارسیدن وقت اذان"
+                enableVibration(true)
+                setSound(soundUri, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            prayerType.hashCode(),
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(context, simpleChannelId)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("🕌 وقت $prayerTitle")
+            .setContentText("وقت $prayerTitle به افق $cityName فرارسید.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setSound(soundUri)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val notifId = when (prayerType) {
+            "dhuhr" -> 9902
+            "maghrib" -> 9903
+            else -> 9904
+        }
+        notificationManager.notify(notifId, notif)
     }
 
     private fun showAlarmNotification(context: Context, cityName: String, offsetMinutes: Int) {
