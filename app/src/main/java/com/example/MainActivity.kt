@@ -183,10 +183,14 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
+                        var postNotifPromptDone by remember {
+                            mutableStateOf(android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU)
+                        }
                         // Request notification permission on Android 13+ (TIRAMISU)
                         val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                             contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
                             onResult = { granted ->
+                                postNotifPromptDone = true
                                 if (granted) {
                                     com.example.widget.PersistentCalendarNotifier.refresh(context)
                                 }
@@ -269,6 +273,72 @@ class MainActivity : ComponentActivity() {
                                         }
                                     ) {
                                         Text(if (isRtl) "خیر" else "No")
+                                    }
+                                }
+                            )
+                        }
+
+                        var notifBlockedDismissedInSession by remember { mutableStateOf(false) }
+                        var isSystemNotifBlocked by remember {
+                            mutableStateOf(
+                                !com.example.widget.PersistentCalendarNotifier.areSystemNotificationsEnabled(applicationContext)
+                            )
+                        }
+                        val notifLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+                        androidx.compose.runtime.DisposableEffect(notifLifecycleOwner) {
+                            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                    val blocked = !com.example.widget.PersistentCalendarNotifier.areSystemNotificationsEnabled(applicationContext)
+                                    isSystemNotifBlocked = blocked
+                                    if (!blocked) {
+                                        com.example.widget.PersistentCalendarNotifier.refresh(applicationContext)
+                                    }
+                                }
+                            }
+                            notifLifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose {
+                                notifLifecycleOwner.lifecycle.removeObserver(observer)
+                            }
+                        }
+
+                        val canShowBlockedDialog = !showCrashConsentDialog &&
+                            !notifBlockedDismissedInSession &&
+                            isSystemNotifBlocked &&
+                            com.example.widget.PersistentCalendarNotifier.isEnabled(applicationContext) &&
+                            postNotifPromptDone
+
+                        if (canShowBlockedDialog) {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { notifBlockedDismissedInSession = true },
+                                title = {
+                                    Text(
+                                        text = if (isRtl) "اعلان‌های برنامه مسدود است" else "Notifications are blocked",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = if (isRtl) {
+                                            "نمایش نوار دائمی تاریخ و اوقات شرعی فعال است، اما اعلان‌های این برنامه در تنظیمات گوشی مسدود شده‌اند. برای نمایش دوباره، دسترسی اعلان را باز کنید."
+                                        } else {
+                                            "The persistent date & prayer notification is enabled, but app notifications are blocked in your device settings. Allow notifications to display it again."
+                                        }
+                                    )
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            com.example.widget.PersistentCalendarNotifier.openNotificationSettings(context)
+                                        }
+                                    ) {
+                                        Text(if (isRtl) "باز کردن تنظیمات اعلان" else "Open Notification Settings")
+                                    }
+                                },
+                                dismissButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { notifBlockedDismissedInSession = true }
+                                    ) {
+                                        Text(if (isRtl) "فعلاً نه" else "Not now")
                                     }
                                 }
                             )

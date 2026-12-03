@@ -1171,6 +1171,25 @@ private fun FajrSmartAlarmCard(
             var persistentNotifEnabled by remember {
                 mutableStateOf(com.example.widget.PersistentCalendarNotifier.isEnabled(context))
             }
+            var systemNotificationsEnabled by remember {
+                mutableStateOf(com.example.widget.PersistentCalendarNotifier.areSystemNotificationsEnabled(context))
+            }
+            val notifLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(notifLifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        val nowAllowed = com.example.widget.PersistentCalendarNotifier.areSystemNotificationsEnabled(context)
+                        systemNotificationsEnabled = nowAllowed
+                        if (nowAllowed && persistentNotifEnabled) {
+                            com.example.widget.PersistentCalendarNotifier.refresh(context)
+                        }
+                    }
+                }
+                notifLifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    notifLifecycleOwner.lifecycle.removeObserver(observer)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1193,8 +1212,45 @@ private fun FajrSmartAlarmCard(
                     onCheckedChange = { enabled ->
                         persistentNotifEnabled = enabled
                         com.example.widget.PersistentCalendarNotifier.setEnabled(context, enabled)
+                        systemNotificationsEnabled = com.example.widget.PersistentCalendarNotifier.areSystemNotificationsEnabled(context)
                     }
                 )
+            }
+            if (persistentNotifEnabled && !systemNotificationsEnabled) {
+                Spacer(modifier = Modifier.height(10.dp))
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = if (strings.isFa) {
+                                "اعلان‌های برنامه در تنظیمات گوشی مسدود شده‌اند؛ به همین دلیل نوار تاریخ و اوقات شرعی نمایش داده نمی‌شود."
+                            } else {
+                                "App notifications are blocked in device settings, so the persistent date & prayer bar cannot be displayed."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                com.example.widget.PersistentCalendarNotifier.openNotificationSettings(context)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (strings.isFa) "باز کردن تنظیمات اعلان" else "Open Notification Settings",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
             }
         }
     }
