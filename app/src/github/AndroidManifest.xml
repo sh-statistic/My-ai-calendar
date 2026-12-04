@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- مجوز نصب آپدیت مستقیم فقط در نسخه گیت‌هاب وجود دارد و در نسخه کافه‌بازار حذف شده است -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

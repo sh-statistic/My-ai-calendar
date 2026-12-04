@@ -23,6 +23,20 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  flavorDimensions += "store"
+  productFlavors {
+    create("github") {
+      dimension = "store"
+      buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
+      buildConfigField("boolean", "ENABLE_QR_CODE", "true")
+    }
+    create("bazaar") {
+      dimension = "store"
+      buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
+      buildConfigField("boolean", "ENABLE_QR_CODE", "false")
+    }
+  }
+
   signingConfigs {
     create("release") {
       val keystorePropsFile = file("${rootDir}/keystore.properties")
@@ -68,7 +82,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
@@ -125,6 +140,7 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.work.runtime.ktx)
   implementation("com.google.zxing:core:3.5.3")
+  "bazaarImplementation"("com.github.cafebazaar:BazaarUpdater:1.2.0")
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

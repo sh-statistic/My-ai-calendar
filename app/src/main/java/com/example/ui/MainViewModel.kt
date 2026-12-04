@@ -324,6 +324,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _serverPort = MutableStateFlow(8080)
     val serverPort: StateFlow<Int> = _serverPort.asStateFlow()
 
+    private val _serverToken = MutableStateFlow("")
+    val serverToken: StateFlow<String> = _serverToken.asStateFlow()
+
     private val _activityLogList = MutableStateFlow<List<String>>(emptyList())
     val activityLogList: StateFlow<List<String>> = _activityLogList.asStateFlow()
 
@@ -932,7 +935,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         httpServer?.start { success, err ->
             _isServerRunning.value = success
             if (success) {
-                logMessage("سرور روی http://$ip:${_serverPort.value} آماده اتصال است")
+                val token = httpServer?.authToken.orEmpty()
+                _serverToken.value = token
+                logMessage("سرور روی http://$ip:${_serverPort.value}/?token=$token آماده اتصال است")
             } else {
                 logMessage("خطا در راه‌اندازی سرور: $err")
             }
@@ -1726,6 +1731,109 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         editor.apply()
     }
 
+    private fun moveOrCopyFile(source: File, target: File) {
+        target.parentFile?.mkdirs()
+        if (target.exists()) target.delete()
+        if (!source.renameTo(target)) {
+            source.inputStream().buffered().use { input ->
+                target.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+            source.delete()
+        }
+    }
+
+    /**
+     * Moves streamed backup media from staging directory directly to final app directories
+     * without loading media bytes or Base64 strings into RAM.
+     */
+    private fun attachExtractedMediaToSyncData(
+        rawSyncData: SyncData,
+        media: List<com.example.data.BackupArchive.ExtractedMedia>
+    ): SyncData {
+        if (media.isEmpty()) return rawSyncData
+        val app = getApplication<Application>()
+        val drawingsDir = File(app.filesDir, "drawings").apply { mkdirs() }
+        val imagesDir = File(app.filesDir, "notes_images").apply { mkdirs() }
+        val audiosDir = File(app.filesDir, "notes_audio").apply { mkdirs() }
+
+        val byNote = media.groupBy { it.noteId }
+        val updatedNotes = rawSyncData.notes.map { note ->
+            val items = byNote[note.id] ?: return@map note
+            var result = note
+
+            val drawingItem = items.firstOrNull { it.kind == com.example.data.BackupArchive.KIND_DRAWING }
+            if (drawingItem != null && drawingItem.file.exists()) {
+                val existing = note.drawingPath?.let { File(it) }
+                val target = if (existing != null && existing.parentFile?.exists() == true) existing else File(drawingsDir, "drawing_${note.id}.png")
+                moveOrCopyFile(drawingItem.file, target)
+                drawingItem.sidecarFile?.takeIf { it.exists() }?.let { sidecar ->
+                    moveOrCopyFile(sidecar, File(target.absolutePath.replace(".png", ".json")))
+                }
+                result = result.copy(drawingPath = target.absolutePath)
+            }
+
+            val imageItem = items.firstOrNull { it.kind == com.example.data.BackupArchive.KIND_IMAGE }
+            if (imageItem != null && imageItem.file.exists()) {
+                val existing = note.imagePath?.let { File(it) }
+                val target = if (existing != null && existing.parentFile?.exists() == true) existing else File(imagesDir, "img_${note.id}.jpg")
+                moveOrCopyFile(imageItem.file, target)
+                result = result.copy(imagePath = target.absolutePath)
+            }
+
+            val audioItem = items.firstOrNull { it.kind == com.example.data.BackupArchive.KIND_AUDIO }
+            if (audioItem != null && audioItem.file.exists()) {
+                val existing = note.audioPath?.let { File(it) }
+                val target = if (existing != null && existing.parentFile?.exists() == true) existing else File(audiosDir, "voice_${note.id}.m4a")
+                moveOrCopyFile(audioItem.file, target)
+                result = result.copy(audioPath = target.absolutePath)
+            }
+
+            if (result.blocksJson.isNotBlank()) {
+                val blocks = com.example.data.parseNoteBlocksData(result.blocksJson)
+                if (blocks.any { it.kind != "t" }) {
+                    val blockLookup = items.filter { !it.blockKey.isNullOrBlank() }.associateBy { it.kind to it.blockKey!! }
+                    var changed = false
+                    val newBlocks = blocks.mapIndexed { idx, block ->
+                        val path = block.path
+                        if (block.kind == "t" || block.kind == "c" || path.isNullOrBlank()) return@mapIndexed block
+                        val expectedKind = when (block.kind) {
+                            "i" -> com.example.data.BackupArchive.KIND_BLOCK_IMAGE
+                            "a" -> com.example.data.BackupArchive.KIND_BLOCK_AUDIO
+                            else -> com.example.data.BackupArchive.KIND_BLOCK_DRAWING
+                        }
+                        val blockItem = blockLookup[expectedKind to path] ?: return@mapIndexed block
+                        if (!blockItem.file.exists()) return@mapIndexed block
+                        val existing = File(path)
+                        val target = when {
+                            existing.parentFile?.exists() == true -> existing
+                            block.kind == "i" -> File(imagesDir, "img_${note.id}_$idx.jpg")
+                            block.kind == "a" -> File(audiosDir, "voice_${note.id}_$idx.m4a")
+                            else -> File(drawingsDir, "drawing_${note.id}_$idx.png")
+                        }
+                        moveOrCopyFile(blockItem.file, target)
+                        if (block.kind == "d") {
+                            blockItem.sidecarFile?.takeIf { it.exists() }?.let { sidecar ->
+                                moveOrCopyFile(sidecar, File(target.absolutePath.replace(".png", ".json")))
+                            }
+                        }
+                        changed = true
+                        block.copy(path = target.absolutePath)
+                    }
+                    if (changed) {
+                        result = result.copy(
+                            blocksJson = com.example.data.noteBlocksDataToJson(newBlocks),
+                            imagePath = newBlocks.firstOrNull { it.kind == "i" && !it.path.isNullOrBlank() }?.path ?: result.imagePath,
+                            drawingPath = newBlocks.firstOrNull { it.kind == "d" && !it.path.isNullOrBlank() }?.path ?: result.drawingPath,
+                            audioPath = newBlocks.firstOrNull { it.kind == "a" && !it.path.isNullOrBlank() }?.path ?: result.audioPath
+                        )
+                    }
+                }
+            }
+            result
+        }
+        return rawSyncData.copy(notes = updatedNotes)
+    }
+
     private fun restoreDrawingFiles(syncData: SyncData): List<NoteEntity> {
         val app = getApplication<Application>()
         val drawingsDir = File(app.filesDir, "drawings")
@@ -1909,16 +2017,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 if (com.example.data.BackupArchive.isArchive(file)) {
                     _backupWork.value = BackupWork.Active(isImport = true, fraction = 0f)
-                    val archive = file.inputStream().use {
-                        com.example.data.BackupArchive.read(it, file.length()) { fraction ->
-                            _backupWork.value = BackupWork.Active(isImport = true, fraction = fraction)
+                    val app = getApplication<Application>()
+                    val stagingDir = File(app.cacheDir, "restore_staging_${System.currentTimeMillis()}")
+                    try {
+                        val extracted = file.inputStream().use {
+                            com.example.data.BackupArchive.extractToDirectory(it, stagingDir, file.length()) { fraction ->
+                                _backupWork.value = BackupWork.Active(isImport = true, fraction = fraction)
+                            }
                         }
+                        _backupWork.value = BackupWork.Active(isImport = true, fraction = null)
+                        val baseSyncData = SyncData.fromJsonString(extracted.dataJson)
+                        val syncDataWithMedia = attachExtractedMediaToSyncData(baseSyncData, extracted.media)
+                        importSyncData(syncDataWithMedia, done)
+                    } finally {
+                        stagingDir.deleteRecursively()
                     }
-                    val syncData = com.example.data.BackupArchive.toSyncData(archive) {
-                        android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)
-                    }
-                    _backupWork.value = BackupWork.Active(isImport = true, fraction = null)
-                    importSyncData(syncData, done)
                 } else {
                     _backupWork.value = BackupWork.Active(isImport = true, fraction = null)
                     val text = file.readText()
@@ -2185,6 +2298,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForAppUpdate(isManual: Boolean = false) {
+        if (!com.example.BuildConfig.ENABLE_SELF_UPDATE) {
+            val app = getApplication<Application>()
+            val currentVersion = AppUpdateManager.getInstalledVersionName(app)
+            if (isManual) _isCheckingUpdate.value = true
+            com.example.update.StoreUpdateBridge.checkForStoreUpdate(
+                context = app,
+                scope = viewModelScope,
+                currentVersion = currentVersion,
+                isManual = isManual,
+                onMessage = { msg -> _updateStatusMessage.value = msg },
+                onDone = { if (isManual) _isCheckingUpdate.value = false }
+            )
+            return
+        }
         viewModelScope.launch {
             val app = getApplication<Application>()
             if (isManual) _isCheckingUpdate.value = true
