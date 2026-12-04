@@ -76,7 +76,9 @@ fun ShareAppDialog(
     val lang = LocalAppLanguage.current
     val isRtl = lang == "fa"
     val layoutDirection = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-    val qrBitmap = remember { generateQrBitmap(GITHUB_DIRECT_DOWNLOAD_URL, 512) }
+    val qrBitmap = remember {
+        if (com.example.BuildConfig.ENABLE_QR_CODE) generateQrBitmap(GITHUB_DIRECT_DOWNLOAD_URL, 512) else null
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
@@ -211,10 +213,11 @@ fun ShareAppDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (com.example.BuildConfig.ENABLE_QR_CODE) {
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                    // Card 2: Online Direct Download via QR Code
-                    Card(
+                        // Card 2: Online Direct Download via QR Code
+                        Card(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         ),
@@ -309,6 +312,7 @@ fun ShareAppDialog(
                                 )
                             }
                         }
+                    }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
