@@ -1,6 +1,15 @@
 package com.example.chat
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 object ApiKeyManager {
     private const val PREFS_NAME = "hamgam_gemini_prefs"
@@ -9,6 +18,63 @@ object ApiKeyManager {
     private const val PREFIX_API_KEY = "api_key_"
     private const val PREFIX_BASE_URL = "base_url_"
     private const val PREFIX_MODEL = "model_"
+    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+    private const val KEY_ALIAS = "hamgam_api_key_master"
+    private const val ENC_PREFIX = "enc:v1:"
+    private const val GCM_TAG_BITS = 128
+
+    private fun getOrCreateSecretKey(): SecretKey? {
+        return try {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+            if (existing != null) return existing
+
+            val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            keyGenerator.init(spec)
+            keyGenerator.generateKey()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun encryptKey(plainText: String): String {
+        val secretKey = getOrCreateSecretKey() ?: return plainText
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+            val ivB64 = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+            val encBytes = cipher.doFinal(plainText.toByteArray(StandardCharsets.UTF_8))
+            val encB64 = Base64.encodeToString(encBytes, Base64.NO_WRAP)
+            "$ENC_PREFIX$ivB64:$encB64"
+        } catch (_: Exception) {
+            plainText
+        }
+    }
+
+    private fun decryptKey(stored: String): String {
+        if (!stored.startsWith(ENC_PREFIX)) return stored
+        val secretKey = getOrCreateSecretKey() ?: return ""
+        return try {
+            val payload = stored.removePrefix(ENC_PREFIX)
+            val parts = payload.split(":", limit = 2)
+            if (parts.size != 2) return ""
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val encBytes = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(encBytes), StandardCharsets.UTF_8)
+        } catch (_: Exception) {
+            ""
+        }
+    }
 
     /**
      * Returns the currently active AI provider (defaults to GEMINI).
@@ -34,13 +100,24 @@ object ApiKeyManager {
      */
     fun getApiKey(context: Context, provider: AiProvider = getSelectedProvider(context)): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val providerKey = prefs.getString(PREFIX_API_KEY + provider.id, null)?.trim()
-        if (!providerKey.isNullOrBlank()) {
-            return providerKey
+        val rawProviderKey = prefs.getString(PREFIX_API_KEY + provider.id, null)?.trim()
+        if (!rawProviderKey.isNullOrBlank()) {
+            val decrypted = decryptKey(rawProviderKey).trim()
+            if (!rawProviderKey.startsWith(ENC_PREFIX) && decrypted.isNotBlank()) {
+                saveApiKey(context, decrypted, provider)
+            }
+            return decrypted
         }
         // Fallback for Gemini to the legacy pref key
         if (provider == AiProvider.GEMINI) {
-            return prefs.getString(KEY_CUSTOM_API_KEY, "")?.trim() ?: ""
+            val rawLegacy = prefs.getString(KEY_CUSTOM_API_KEY, "")?.trim() ?: ""
+            if (rawLegacy.isNotBlank()) {
+                val decrypted = decryptKey(rawLegacy).trim()
+                if (!rawLegacy.startsWith(ENC_PREFIX) && decrypted.isNotBlank()) {
+                    saveApiKey(context, decrypted, provider)
+                }
+                return decrypted
+            }
         }
         return ""
     }
@@ -59,9 +136,10 @@ object ApiKeyManager {
                 editor.remove(KEY_CUSTOM_API_KEY)
             }
         } else {
-            editor.putString(keyName, cleanKey)
+            val encrypted = encryptKey(cleanKey)
+            editor.putString(keyName, encrypted)
             if (provider == AiProvider.GEMINI) {
-                editor.putString(KEY_CUSTOM_API_KEY, cleanKey)
+                editor.putString(KEY_CUSTOM_API_KEY, encrypted)
             }
         }
         editor.apply()

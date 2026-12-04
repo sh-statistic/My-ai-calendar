@@ -49,12 +49,36 @@ const SyncClient = {
     });
   },
 
+  async getServerToken() {
+    const data = await this.getStorage(["serverToken"]);
+    return (data.serverToken || "").trim();
+  },
+
+  async setServerToken(token) {
+    const clean = (token || "").trim();
+    await this.setStorage({ serverToken: clean });
+    return clean;
+  },
+
+  extractTokenFromUrl(url) {
+    try {
+      const u = new URL(url);
+      return (u.searchParams.get("token") || "").trim();
+    } catch {
+      return "";
+    }
+  },
+
   async getServerUrl() {
     const data = await this.getStorage(["serverUrl"]);
     return this.cleanServerUrl(data.serverUrl || this.DEFAULT_SERVER_URL);
   },
 
   async setServerUrl(url) {
+    const token = this.extractTokenFromUrl(url);
+    if (token) {
+      await this.setServerToken(token);
+    }
     const clean = this.cleanServerUrl(url);
     if (clean) {
       await this.setStorage({ serverUrl: clean });
@@ -74,6 +98,8 @@ const SyncClient = {
           if (tab.url) {
             const match = tab.url.match(/^(https?:\/\/(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[0-1])\.\d+\.\d+|localhost):8080)/i);
             if (match) {
+              const token = this.extractTokenFromUrl(tab.url);
+              if (token) await this.setServerToken(token);
               const detected = this.cleanServerUrl(match[1]);
               await this.setServerUrl(detected);
               return detected;
@@ -259,6 +285,10 @@ const SyncClient = {
    */
   async syncWithAndroid(customUrl = null, onProgress = () => {}) {
     onProgress(`آماده‌سازی برای همگام‌سازی...`);
+    if (customUrl) {
+      const tokenFromCustom = this.extractTokenFromUrl(customUrl);
+      if (tokenFromCustom) await this.setServerToken(tokenFromCustom);
+    }
     let serverUrl = customUrl ? this.cleanServerUrl(customUrl) : await this.findActiveServerUrl();
     if (!serverUrl) {
       serverUrl = await this.getServerUrl();
@@ -308,12 +338,17 @@ const SyncClient = {
     const timeoutId = setTimeout(() => controller.abort(), 8000);
 
     try {
+      const token = await this.getServerToken();
+      const headers = {
+        "Content-Type": "application/json; charset=utf-8",
+        Accept: "application/json"
+      };
+      if (token) {
+        headers["X-Sync-Token"] = token;
+      }
       const response = await fetch(`${serverUrl}/api/sync`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          Accept: "application/json"
-        },
+        headers,
         body: JSON.stringify(localData),
         signal: controller.signal
       });

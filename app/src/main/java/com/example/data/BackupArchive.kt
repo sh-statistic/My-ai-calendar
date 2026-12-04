@@ -65,6 +65,20 @@ object BackupArchive {
         val media: List<ResolvedMedia>
     )
 
+    /** A media file streamed directly to disk (zero-RAM / Base64-free restore). */
+    data class ExtractedMedia(
+        val noteId: String,
+        val kind: String,
+        val blockKey: String?,
+        val file: File,
+        val sidecarFile: File?
+    )
+
+    data class ExtractedArchive(
+        val dataJson: String,
+        val media: List<ExtractedMedia>
+    )
+
     /** True when the file starts with the ZIP magic ("PK"). */
     fun isArchive(file: File): Boolean {
         if (!file.exists() || file.length() < 4) return false
@@ -149,13 +163,132 @@ object BackupArchive {
         onProgress?.invoke(1f)
     }
 
+    private const val MAX_METADATA_ENTRY_BYTES = 64 * 1024 * 1024 // 64 MB for data.json / manifest.json / sidecar
+    private const val MAX_SINGLE_MEDIA_BYTES = 100 * 1024 * 1024  // 100 MB per single media file (RAM mode)
+    private const val MAX_STREAMED_SINGLE_MEDIA_BYTES = 512L * 1024L * 1024L // 512 MB per single file (disk mode)
+    private const val MAX_ZIP_ENTRIES = 50_000
+
+    private fun copyEntryToFileBounded(zip: ZipInputStream, targetFile: File, maxBytes: Long, entryName: String) {
+        targetFile.parentFile?.mkdirs()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        targetFile.outputStream().buffered().use { out ->
+            while (true) {
+                val n = zip.read(buf)
+                if (n == -1) break
+                total += n
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("Backup entry '$entryName' exceeds safe file limit")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+    }
+
+    /**
+     * Streams a backup ZIP directly to [stagingDir] on disk without holding media bytes in RAM.
+     * Supports multi-gigabyte backups without OutOfMemoryError.
+     */
+    fun extractToDirectory(
+        input: InputStream,
+        stagingDir: File,
+        totalBytes: Long = -1L,
+        onProgress: ((Float) -> Unit)? = null
+    ): ExtractedArchive {
+        val source = if (onProgress != null && totalBytes > 0L) {
+            CountingInputStream(input, totalBytes, onProgress)
+        } else {
+            input
+        }
+        stagingDir.mkdirs()
+        val stagingCanonical = stagingDir.canonicalPath + File.separator
+        var dataJson: String? = null
+        var manifestText: String? = null
+        val diskEntries = mutableMapOf<String, File>()
+        var entryCount = 0
+
+        ZipInputStream(BufferedInputStream(source)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                if (++entryCount > MAX_ZIP_ENTRIES) {
+                    throw IllegalArgumentException("Backup archive contains too many entries")
+                }
+                val name = entry.name
+                val isSafeName = !name.startsWith("/") && !name.contains("..")
+                if (!entry.isDirectory && isSafeName) {
+                    when {
+                        name == "data.json" -> {
+                            dataJson = readEntryBounded(zip, MAX_METADATA_ENTRY_BYTES, name).toString(Charsets.UTF_8)
+                        }
+                        name == "manifest.json" -> {
+                            manifestText = readEntryBounded(zip, MAX_METADATA_ENTRY_BYTES, name).toString(Charsets.UTF_8)
+                        }
+                        name.startsWith("media/") -> {
+                            val outFile = File(stagingDir, name)
+                            if (outFile.canonicalPath.startsWith(stagingCanonical)) {
+                                val limit = if (name.endsWith(".sidecar")) {
+                                    MAX_METADATA_ENTRY_BYTES.toLong()
+                                } else {
+                                    MAX_STREAMED_SINGLE_MEDIA_BYTES
+                                }
+                                copyEntryToFileBounded(zip, outFile, limit, name)
+                                diskEntries[name] = outFile
+                            }
+                        }
+                    }
+                }
+                entry = zip.nextEntry
+            }
+        }
+
+        val resolvedDataJson = dataJson
+            ?: throw IllegalArgumentException("Not a backup archive: data.json missing")
+        val media = mutableListOf<ExtractedMedia>()
+        val mText = manifestText
+        if (mText != null) {
+            val manifest = JSONArray(mText)
+            for (i in 0 until manifest.length()) {
+                val obj = manifest.getJSONObject(i)
+                val entryName = obj.getString("entry")
+                val file = diskEntries[entryName] ?: continue
+                val sidecarEntry = if (obj.has("sidecarEntry")) obj.getString("sidecarEntry") else null
+                media += ExtractedMedia(
+                    noteId = obj.getString("noteId"),
+                    kind = obj.getString("kind"),
+                    blockKey = if (obj.has("blockKey")) obj.getString("blockKey") else null,
+                    file = file,
+                    sidecarFile = sidecarEntry?.let { diskEntries[it] }
+                )
+            }
+        }
+        return ExtractedArchive(resolvedDataJson, media)
+    }
+
+    private fun readEntryBounded(zip: ZipInputStream, maxBytes: Int, entryName: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val n = zip.read(buf)
+            if (n == -1) break
+            total += n
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Backup entry '$entryName' exceeds safe memory limit")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     /** Reads only the `data.json` entry (written first), or null when absent. */
     fun readDataJson(input: InputStream): String? {
         ZipInputStream(BufferedInputStream(input)).use { zip ->
             var entry = zip.nextEntry
+            var count = 0
             while (entry != null) {
+                if (++count > MAX_ZIP_ENTRIES) break
                 if (entry.name == "data.json") {
-                    return zip.readBytes().toString(Charsets.UTF_8)
+                    return readEntryBounded(zip, MAX_METADATA_ENTRY_BYTES, "data.json").toString(Charsets.UTF_8)
                 }
                 entry = zip.nextEntry
             }
@@ -170,11 +303,32 @@ object BackupArchive {
             input
         }
         val entries = mutableMapOf<String, ByteArray>()
+        var totalLoadedBytes = 0L
+        val maxAllowedHeapBytes = (Runtime.getRuntime().maxMemory() / 2L).coerceAtLeast(256L * 1024L * 1024L)
+        var entryCount = 0
+
         ZipInputStream(BufferedInputStream(source)).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory) {
-                    entries[entry.name] = zip.readBytes()
+                if (++entryCount > MAX_ZIP_ENTRIES) {
+                    throw IllegalArgumentException("Backup archive contains too many entries")
+                }
+                val name = entry.name
+                val isSafePath = !name.startsWith("/") && !name.contains("..")
+                if (!entry.isDirectory && isSafePath &&
+                    (name == "data.json" || name == "manifest.json" || name.startsWith("media/"))
+                ) {
+                    val limit = if (name == "data.json" || name == "manifest.json" || name.endsWith(".sidecar")) {
+                        MAX_METADATA_ENTRY_BYTES
+                    } else {
+                        MAX_SINGLE_MEDIA_BYTES
+                    }
+                    val bytes = readEntryBounded(zip, limit, name)
+                    totalLoadedBytes += bytes.size
+                    if (totalLoadedBytes > maxAllowedHeapBytes) {
+                        throw IllegalArgumentException("Backup archive exceeds available memory budget")
+                    }
+                    entries[name] = bytes
                 }
                 entry = zip.nextEntry
             }

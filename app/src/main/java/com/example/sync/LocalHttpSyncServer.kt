@@ -5,6 +5,8 @@ import com.example.data.EventEntity
 import com.example.data.NoteEntity
 import com.example.data.SyncData
 import com.example.data.TaskEntity
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,16 +20,31 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Locale
 
 class LocalHttpSyncServer(
     private val repository: AppRepository,
     private val port: Int = 8080,
     private val onLog: (String) -> Unit = {}
 ) {
+    companion object {
+        private const val MAX_BODY_BYTES = 20 * 1024 * 1024 // 20 MB
+
+        private fun generateAuthToken(): String {
+            return String.format(Locale.US, "%06d", SecureRandom().nextInt(1_000_000))
+        }
+    }
+
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO)
+
+    var authToken: String = generateAuthToken()
+        private set
 
     var isRunning: Boolean = false
         private set
@@ -39,9 +56,10 @@ class LocalHttpSyncServer(
         }
 
         try {
+            authToken = generateAuthToken()
             serverSocket = ServerSocket(port)
             isRunning = true
-            onLog("سرور محلی روی پورت $port راه‌اندازی شد")
+            onLog("سرور محلی روی پورت $port راه‌اندازی شد (کد اتصال: $authToken)")
             onStarted(true, null)
 
             serverJob = scope.launch {
@@ -104,26 +122,50 @@ class LocalHttpSyncServer(
                 if (parts.size < 2) return
 
                 val method = parts[0].uppercase()
-                val rawPath = parts[1].split("?")[0]
+                val rawTarget = parts[1]
+                val rawPath = rawTarget.substringBefore("?")
+                val queryString = rawTarget.substringAfter("?", "")
                 val path = if (rawPath.startsWith("//")) rawPath.replace(Regex("^/+"), "/") else rawPath
                 val clientIp = s.inetAddress?.hostAddress ?: "دستگاه ناشناس"
 
                 var contentLength = 0
                 var acceptsHtml = false
+                var requestOrigin: String? = null
+                var headerToken: String? = null
+                var requestHost: String? = null
                 var line: String?
                 while (readHeaderLine(rawInput).also { line = it } != null) {
                     if (line.isNullOrEmpty()) break
-                    val headerLower = line!!.lowercase()
-                    if (headerLower.startsWith("content-length:")) {
-                        contentLength = headerLower.substringAfter(":").trim().toIntOrNull() ?: 0
-                    }
-                    if (headerLower.startsWith("accept:") && headerLower.contains("text/html")) {
-                        acceptsHtml = true
+                    val currentLine = line!!
+                    val colonIdx = currentLine.indexOf(':')
+                    if (colonIdx <= 0) continue
+                    val headerName = currentLine.substring(0, colonIdx).trim().lowercase()
+                    val headerVal = currentLine.substring(colonIdx + 1).trim()
+                    when (headerName) {
+                        "content-length" -> contentLength = headerVal.toIntOrNull() ?: -1
+                        "accept" -> if (headerVal.lowercase().contains("text/html")) acceptsHtml = true
+                        "origin" -> requestOrigin = headerVal
+                        "x-sync-token" -> headerToken = headerVal
+                        "authorization" -> if (headerVal.startsWith("Bearer ", ignoreCase = true)) {
+                            headerToken = headerVal.substring(7).trim()
+                        }
+                        "host" -> requestHost = headerVal
                     }
                 }
 
+                val allowedOrigin = resolveAllowedOrigin(requestOrigin)
+
                 if (method == "OPTIONS") {
-                    sendResponse(output, 204, "No Content", "", "text/plain")
+                    sendResponse(output, 204, "No Content", "", "text/plain", allowedOrigin)
+                    return
+                }
+
+                if (contentLength < 0 || contentLength > MAX_BODY_BYTES) {
+                    sendResponse(
+                        output, 413, "Payload Too Large",
+                        JSONObject().put("error", "حجم درخواست بیش از حد مجاز است").toString(),
+                        "application/json", allowedOrigin
+                    )
                     return
                 }
 
@@ -138,7 +180,73 @@ class LocalHttpSyncServer(
                     String(bodyBytes, 0, readTotal, StandardCharsets.UTF_8)
                 } else ""
 
+                val queryToken = extractQueryParam(queryString, "token")
+                val providedToken = headerToken ?: queryToken
+                val isAuthenticated = isValidToken(providedToken)
+
+                if (path == "/api/status") {
+                    val statusJson = JSONObject().apply {
+                        put("status", "online")
+                        put("app", "همگام")
+                        put("version", "1.1.0")
+                        put("requiresAuth", true)
+                        put("authenticated", isAuthenticated)
+                        if (isAuthenticated) {
+                            put("eventsCount", repository.allActiveEvents.first().size)
+                            put("tasksCount", repository.allActiveTasks.first().size)
+                            put("notesCount", repository.allActiveNotes.first().size)
+                        }
+                        put("timestamp", System.currentTimeMillis())
+                    }
+                    onLog("بررسی وضعیت اتصال (پینگ) از $clientIp - وضعیت سرور: آنلاین")
+                    sendResponse(output, 200, "OK", statusJson.toString(), "application/json", allowedOrigin)
+                    return
+                }
+
+                if (path == "/extension/manifest.json") {
+                    val manifestJson = """
+                    {
+                      "manifest_version": 3,
+                      "name": "همگام - تقویم و همگام‌سازی آفلاین",
+                      "version": "1.0",
+                      "description": "ویجت تقویم خورشیدی و همگام‌سازی محلی و بلوتوث با گوشی",
+                      "action": {
+                        "default_popup": "popup.html",
+                        "default_icon": "icon.png"
+                      },
+                      "permissions": ["storage"]
+                    }
+                    """.trimIndent()
+                    sendResponse(output, 200, "OK", manifestJson, "application/json", allowedOrigin)
+                    return
+                }
+
+                if (!isAuthenticated) {
+                    onLog("درخواست بدون کد اتصال معتبر از $clientIp رد شد ($path)")
+                    if (acceptsHtml) {
+                        sendResponse(
+                            output, 401, "Unauthorized",
+                            "<html dir='rtl'><body style='font-family:sans-serif;padding:24px'><h3>دسترسی غیرمجاز (401)</h3><p>برای اتصال به سرور همگام، کد اتصال ۶ رقمی نمایش‌داده‌شده در برنامه را وارد کنید یا QR Code را اسکن نمایید.</p></body></html>",
+                            "text/html", allowedOrigin
+                        )
+                    } else {
+                        sendResponse(
+                            output, 401, "Unauthorized",
+                            JSONObject().put("error", "کد اتصال (Token) نامعتبر یا ارسال نشده است").toString(),
+                            "application/json", allowedOrigin
+                        )
+                    }
+                    return
+                }
+
                 when {
+                    com.example.BuildConfig.ENABLE_QR_CODE && path == "/qr.svg" -> {
+                        val host = requestHost ?: "127.0.0.1:$port"
+                        val qrData = "http://$host/?token=$authToken"
+                        val svg = generateQrSvg(qrData)
+                        sendResponse(output, 200, "OK", svg, "image/svg+xml", allowedOrigin)
+                    }
+
                     // Chrome Extension / Web Dashboard Widget Page
                     (path == "/" && acceptsHtml) || path == "/widget" || path == "/extension/popup.html" -> {
                         val events = repository.allActiveEvents.first()
@@ -146,48 +254,24 @@ class LocalHttpSyncServer(
                         val notes = repository.allActiveNotes.first()
                         val html = generateWebWidgetHtml(events, tasks, notes, port)
                         onLog("ارائه صفحه وب ویجت تقویم به $clientIp")
-                        sendResponse(output, 200, "OK", html, "text/html; charset=utf-8")
+                        sendResponse(output, 200, "OK", html, "text/html", allowedOrigin)
                     }
 
-                    // Chrome Extension Manifest Download
-                    path == "/extension/manifest.json" -> {
-                        val manifestJson = """
-                        {
-                          "manifest_version": 3,
-                          "name": "همگام - تقویم و همگام‌سازی آفلاین",
-                          "version": "1.0",
-                          "description": "ویجت تقویم خورشیدی و همگام‌سازی محلی و بلوتوث با گوشی",
-                          "action": {
-                            "default_popup": "popup.html",
-                            "default_icon": "icon.png"
-                          },
-                          "permissions": ["storage"]
-                        }
-                        """.trimIndent()
-                        sendResponse(output, 200, "OK", manifestJson, "application/json")
-                    }
-
-                    path == "/" || path == "/api/status" -> {
-                        val eventsCount = repository.allActiveEvents.first().size
-                        val tasksCount = repository.allActiveTasks.first().size
-                        val notesCount = repository.allActiveNotes.first().size
+                    path == "/" -> {
                         val statusJson = JSONObject().apply {
                             put("status", "online")
                             put("app", "همگام")
-                            put("version", "0.6.0")
-                            put("eventsCount", eventsCount)
-                            put("tasksCount", tasksCount)
-                            put("notesCount", notesCount)
+                            put("version", "1.1.0")
+                            put("authenticated", true)
                             put("timestamp", System.currentTimeMillis())
                         }
-                        onLog("بررسی وضعیت اتصال (پینگ) از $clientIp - وضعیت سرور: آنلاین")
-                        sendResponse(output, 200, "OK", statusJson.toString(), "application/json")
+                        sendResponse(output, 200, "OK", statusJson.toString(), "application/json", allowedOrigin)
                     }
 
                     method == "GET" && path == "/api/sync" -> {
                         val fullData = repository.getFullSyncData("Android-Server")
                         onLog("ارسال کل داده‌ها به افزونه مرورگر ($clientIp)")
-                        sendResponse(output, 200, "OK", fullData.toJsonString(), "application/json")
+                        sendResponse(output, 200, "OK", fullData.toJsonString(), "application/json", allowedOrigin)
                     }
 
                     method == "POST" && path == "/api/sync" -> {
@@ -198,7 +282,7 @@ class LocalHttpSyncServer(
                         onLog("دریافت داده‌های همگام‌سازی از $clientIp ($inEvents رویداد، $inTasks کار، $inNotes یادداشت)")
                         val merged = repository.mergeSyncData(remoteSyncData, "افزونه کروم ($clientIp)")
                         onLog("همگام‌سازی و ادغام با ${remoteSyncData.deviceId} با موفقیت انجام شد ✓")
-                        sendResponse(output, 200, "OK", merged.toJsonString(), "application/json")
+                        sendResponse(output, 200, "OK", merged.toJsonString(), "application/json", allowedOrigin)
                     }
 
                     method == "POST" && path == "/api/events" -> {
@@ -215,7 +299,7 @@ class LocalHttpSyncServer(
                         )
                         repository.insertEvent(event)
                         onLog("رویداد جدید از افزونه افزوده شد: ${event.title}")
-                        sendResponse(output, 201, "Created", JSONObject().put("success", true).toString(), "application/json")
+                        sendResponse(output, 201, "Created", JSONObject().put("success", true).toString(), "application/json", allowedOrigin)
                     }
 
                     method == "POST" && path == "/api/tasks" -> {
@@ -228,7 +312,7 @@ class LocalHttpSyncServer(
                         )
                         repository.insertTask(task)
                         onLog("وظیفه جدید از افزونه افزوده شد: ${task.title}")
-                        sendResponse(output, 201, "Created", JSONObject().put("success", true).toString(), "application/json")
+                        sendResponse(output, 201, "Created", JSONObject().put("success", true).toString(), "application/json", allowedOrigin)
                     }
 
                     method == "POST" && path == "/api/notes" -> {
@@ -241,19 +325,72 @@ class LocalHttpSyncServer(
                         )
                         repository.insertNote(note)
                         onLog("یادداشت جدید از افزونه افزوده شد: ${note.title}")
-                        sendResponse(output, 201, "Created", JSONObject().put("success", true).toString(), "application/json")
+                        sendResponse(output, 201, "Created", JSONObject().put("success", true).toString(), "application/json", allowedOrigin)
                     }
 
                     else -> {
-                        sendResponse(output, 404, "Not Found", "{\"error\":\"Route not found\"}", "application/json")
+                        sendResponse(output, 404, "Not Found", "{\"error\":\"Route not found\"}", "application/json", allowedOrigin)
                     }
                 }
             } catch (e: Exception) {
                 try {
-                    sendResponse(s.getOutputStream(), 500, "Internal Server Error", "{\"error\":\"${e.message}\"}", "application/json")
+                    sendResponse(
+                        s.getOutputStream(), 500, "Internal Server Error",
+                        JSONObject().put("error", "خطای داخلی سرور").toString(),
+                        "application/json", null
+                    )
                 } catch (_: Exception) {}
             }
         }
+    }
+
+    private fun extractQueryParam(query: String, key: String): String? {
+        if (query.isBlank()) return null
+        return query.split("&").firstNotNullOfOrNull { pair ->
+            val idx = pair.indexOf('=')
+            if (idx > 0 && pair.substring(0, idx) == key) {
+                URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8.name())
+            } else null
+        }
+    }
+
+    private fun isValidToken(provided: String?): Boolean {
+        if (provided.isNullOrBlank()) return false
+        return MessageDigest.isEqual(
+            authToken.toByteArray(StandardCharsets.UTF_8),
+            provided.trim().toByteArray(StandardCharsets.UTF_8)
+        )
+    }
+
+    private fun resolveAllowedOrigin(origin: String?): String? {
+        if (origin.isNullOrBlank()) return null
+        val lower = origin.lowercase(Locale.US)
+        val allowed = lower.startsWith("chrome-extension://") ||
+            lower.startsWith("http://localhost") ||
+            lower.startsWith("http://127.0.0.1") ||
+            lower.startsWith("http://192.168.") ||
+            lower.startsWith("http://10.") ||
+            Regex("^http://172\\.(1[6-9]|2\\d|3[0-1])\\..*").matches(lower)
+        return if (allowed) origin else null
+    }
+
+    private fun generateQrSvg(content: String): String {
+        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 37, 37)
+        val w = matrix.width
+        val h = matrix.height
+        val sb = StringBuilder()
+        sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $w $h\" shape-rendering=\"crispEdges\">")
+        sb.append("<rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>")
+        sb.append("<path d=\"")
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (matrix.get(x, y)) {
+                    sb.append("M${x},${y}h1v1h-1z")
+                }
+            }
+        }
+        sb.append("\" fill=\"#000000\"/></svg>")
+        return sb.toString()
     }
 
     private fun sendResponse(
@@ -261,18 +398,25 @@ class LocalHttpSyncServer(
         statusCode: Int,
         statusText: String,
         body: String,
-        contentType: String
+        contentType: String,
+        allowedOrigin: String?
     ) {
         val bytes = body.toByteArray(StandardCharsets.UTF_8)
         val header = StringBuilder()
             .append("HTTP/1.1 $statusCode $statusText\r\n")
             .append("Content-Type: $contentType; charset=utf-8\r\n")
             .append("Content-Length: ${bytes.size}\r\n")
-            .append("Access-Control-Allow-Origin: *\r\n")
-            .append("Access-Control-Allow-Methods: GET, POST, OPTIONS, PUT, DELETE\r\n")
-            .append("Access-Control-Allow-Headers: *\r\n")
-            .append("Access-Control-Allow-Private-Network: true\r\n")
-            .append("Access-Control-Max-Age: 86400\r\n")
+            .append("X-Content-Type-Options: nosniff\r\n")
+        if (allowedOrigin != null) {
+            header
+                .append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                .append("Vary: Origin\r\n")
+                .append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+                .append("Access-Control-Allow-Headers: Content-Type, Authorization, X-Sync-Token\r\n")
+                .append("Access-Control-Allow-Private-Network: true\r\n")
+                .append("Access-Control-Max-Age: 86400\r\n")
+        }
+        header
             .append("Connection: close\r\n")
             .append("\r\n")
 
@@ -326,6 +470,33 @@ class LocalHttpSyncServer(
                 }
             }))
         }.getJSONArray("notes").toString()
+
+        val safeEventsJson = eventsJson.replace("</", "<\\/")
+        val safeTasksJson = tasksJson.replace("</", "<\\/")
+        val safeNotesJson = notesJson.replace("</", "<\\/")
+        val qrCardHtml = if (com.example.BuildConfig.ENABLE_QR_CODE) {
+            """
+            <!-- QR Code Pairing Card -->
+            <div class="card">
+              <div class="card-title">
+                <span>📱 اتصال فوری با بارکد (QR Code)</span>
+                <span class="badge">آفلاین</span>
+              </div>
+              <p style="font-size: 13px; color: var(--text-muted);">کد زیر را با گوشی خود یا سایر دستگاه‌ها اسکن کنید تا در یک ثانیه همگام‌سازی برقرار شود:</p>
+              <div class="qr-container">
+                <img class="qr-img" id="qrImg" alt="QR Code">
+                <code id="serverAddress" style="font-weight: bold; color: var(--primary); font-size: 14px;"></code>
+              </div>
+            </div>
+            """.trimIndent()
+        } else {
+            ""
+        }
+        val qrScriptLine = if (com.example.BuildConfig.ENABLE_QR_CODE) {
+            "const addrEl = document.getElementById('serverAddress'); if (addrEl) addrEl.innerText = window.location.origin;\n            const qrEl = document.getElementById('qrImg'); if (qrEl) qrEl.src = '/qr.svg?token=' + encodeURIComponent(authToken);"
+        } else {
+            ""
+        }
 
         return """
         <!DOCTYPE html>
@@ -386,18 +557,7 @@ class LocalHttpSyncServer(
           </div>
 
           <div class="grid">
-            <!-- QR Code Pairing Card -->
-            <div class="card">
-              <div class="card-title">
-                <span>📱 اتصال فوری با بارکد (QR Code)</span>
-                <span class="badge">آفلاین</span>
-              </div>
-              <p style="font-size: 13px; color: var(--text-muted);">کد زیر را با گوشی خود یا سایر دستگاه‌ها اسکن کنید تا در یک ثانیه همگام‌سازی برقرار شود:</p>
-              <div class="qr-container">
-                <img class="qr-img" id="qrImg" alt="QR Code">
-                <code id="serverAddress" style="font-weight: bold; color: var(--primary); font-size: 14px;"></code>
-              </div>
-            </div>
+            $qrCardHtml
 
             <!-- Chrome Extension & Wi-Fi Info -->
             <div class="card">
@@ -439,18 +599,29 @@ class LocalHttpSyncServer(
           </div>
 
           <script>
+            const urlParams = new URLSearchParams(window.location.search);
+            const authToken = urlParams.get('token') || '';
             let currentHost = window.location.host;
-            let currentUrl = window.location.origin;
-            document.getElementById('serverAddress').innerText = currentUrl;
-            document.getElementById('qrImg').src = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(currentUrl);
+            let currentUrl = window.location.origin + (authToken ? ('/?token=' + encodeURIComponent(authToken)) : '');
+            $qrScriptLine
 
-            let eventsData = $eventsJson;
-            let tasksData = $tasksJson;
-            let notesData = $notesJson;
+            let eventsData = $safeEventsJson;
+            let tasksData = $safeTasksJson;
+            let notesData = $safeNotesJson;
+
+            function escapeHtml(str) {
+              return String(str ?? '').replace(/[&<>"']/g, function(c) {
+                return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+              });
+            }
+
+            function safeColor(hex) {
+              return /^#[0-9a-fA-F]{3,8}$/.test(String(hex || '')) ? hex : '#FEF3C7';
+            }
 
             function log(msg) {
               const box = document.getElementById('logBox');
-              box.innerHTML += '<br>' + msg;
+              box.innerHTML += '<br>' + escapeHtml(msg);
               box.scrollTop = box.scrollHeight;
             }
 
@@ -460,17 +631,17 @@ class LocalHttpSyncServer(
 
               const elEvents = document.getElementById('eventsList');
               elEvents.innerHTML = eventsData.length ? eventsData.map(e =>
-                '<div class="list-item"><div><strong>' + e.title + '</strong><br><small style="color:var(--text-muted);">' + (e.persianDate || 'امروز') + ' ' + (e.startTime ? ('ساعت ' + e.startTime) : '') + '</small></div><span class="badge">' + (e.category || 'عمومی') + '</span></div>'
+                '<div class="list-item"><div><strong>' + escapeHtml(e.title) + '</strong><br><small style="color:var(--text-muted);">' + escapeHtml(e.persianDate || 'امروز') + ' ' + (e.startTime ? ('ساعت ' + escapeHtml(e.startTime)) : '') + '</small></div><span class="badge">' + escapeHtml(e.category || 'عمومی') + '</span></div>'
               ).join('') : '<p style="color:var(--text-muted); font-size:13px;">رویدادی ثبت نشده است.</p>';
 
               const elTasks = document.getElementById('tasksList');
               elTasks.innerHTML = tasksData.length ? tasksData.map(t =>
-                '<div class="list-item"><div><strong>' + (t.isCompleted ? '✓ ' : '○ ') + t.title + '</strong><br><small style="color:var(--text-muted);">' + (t.persianDueDate || '') + '</small></div><span class="badge">' + t.priority + '</span></div>'
+                '<div class="list-item"><div><strong>' + (t.isCompleted ? '✓ ' : '○ ') + escapeHtml(t.title) + '</strong><br><small style="color:var(--text-muted);">' + escapeHtml(t.persianDueDate || '') + '</small></div><span class="badge">' + escapeHtml(t.priority) + '</span></div>'
               ).join('') : '<p style="color:var(--text-muted); font-size:13px;">وظیفه‌ای ثبت نشده است.</p>';
 
               const elNotes = document.getElementById('notesList');
               elNotes.innerHTML = notesData.length ? '<p style="font-size:13px; font-weight:bold; margin-bottom:6px;">یادداشت‌ها:</p>' + notesData.map(n =>
-                '<div class="list-item" style="background:' + (n.colorHex || '#FEF3C7') + '"><div><strong>' + n.title + '</strong><br><small>' + n.content + '</small></div></div>'
+                '<div class="list-item" style="background:' + safeColor(n.colorHex) + '"><div><strong>' + escapeHtml(n.title) + '</strong><br><small>' + escapeHtml(n.content) + '</small></div></div>'
               ).join('') : '';
             }
 
@@ -479,7 +650,7 @@ class LocalHttpSyncServer(
             async function syncData() {
               log('[SYNC] Starting Wi-Fi local synchronization...');
               try {
-                const res = await fetch('/api/sync');
+                const res = await fetch('/api/sync', { headers: { 'X-Sync-Token': authToken } });
                 if (res.ok) {
                   const data = await res.json();
                   eventsData = data.events || [];
@@ -494,14 +665,12 @@ class LocalHttpSyncServer(
               }
             }
 
-
-
             async function addNewTask() {
               const title = prompt('عنوان کار جدید را وارد کنید:');
               if (!title) return;
               const res = await fetch('/api/tasks', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-Sync-Token': authToken },
                 body: JSON.stringify({ title: title, isCompleted: false, priority: 'متوسط' })
               });
               if (res.ok) syncData();
@@ -513,7 +682,7 @@ class LocalHttpSyncServer(
               if (!content) return;
               const res = await fetch('/api/notes', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-Sync-Token': authToken },
                 body: JSON.stringify({ title: title || 'یادداشت جدید', content: content, colorHex: '#FEF3C7' })
               });
               if (res.ok) syncData();

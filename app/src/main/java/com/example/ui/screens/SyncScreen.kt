@@ -80,6 +80,7 @@ fun SyncScreen(
     val isServerRunning by viewModel.isServerRunning.collectAsState()
     val serverIp by viewModel.serverIp.collectAsState()
     val serverPort by viewModel.serverPort.collectAsState()
+    val serverToken by viewModel.serverToken.collectAsState()
     val logs by viewModel.activityLogList.collectAsState()
     val dbLogs by viewModel.syncLogs.collectAsState()
 
@@ -89,7 +90,11 @@ fun SyncScreen(
     var isExportingBackup by remember { mutableStateOf(false) }
 
     val networkInfo = NetworkUtils.getNetworkInfo(context)
-    val serverUrl = "http://$serverIp:$serverPort"
+    val serverUrl = if (isServerRunning && serverToken.isNotBlank()) {
+        "http://$serverIp:$serverPort/?token=$serverToken"
+    } else {
+        "http://$serverIp:$serverPort"
+    }
 
     Column(
         modifier = modifier
@@ -171,6 +176,13 @@ fun SyncScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            if (isServerRunning && serverToken.isNotBlank()) {
+                                Text(
+                                    text = "کد امنیتی اتصال: $serverToken",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
                         }
 
                         Row {

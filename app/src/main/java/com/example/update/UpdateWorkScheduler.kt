@@ -23,6 +23,7 @@ object UpdateWorkScheduler {
      * WorkManager automatically survives device reboots and app closures.
      */
     fun schedulePeriodicCheck(context: Context) {
+        if (!com.example.BuildConfig.ENABLE_SELF_UPDATE) return
         try {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -52,6 +53,7 @@ object UpdateWorkScheduler {
      * Enqueues an immediate one-time background check when app launches or device boots.
      */
     fun enqueueImmediateCheck(context: Context) {
+        if (!com.example.BuildConfig.ENABLE_SELF_UPDATE) return
         try {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)

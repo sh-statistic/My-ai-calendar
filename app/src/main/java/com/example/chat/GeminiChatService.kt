@@ -85,7 +85,7 @@ object GeminiChatService {
         systemInstruction: String
     ): Result<String> {
         return try {
-            val endpoint = "$baseUrl/$modelName:generateContent?key=$apiKey"
+            val endpoint = "$baseUrl/$modelName:generateContent"
             val url = URL(endpoint)
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -94,6 +94,7 @@ object GeminiChatService {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("x-goog-api-key", apiKey)
             }
 
             // Build request payload
