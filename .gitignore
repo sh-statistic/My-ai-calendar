@@ -75,3 +75,13 @@ generate_icons.py
 app/bidi_test.py
 start_emulator.bat
 
+# Marketing, promo videos & store screenshots (keep out of GitHub repo)
+promo-video/
+store_assets/
+
+# Spec-kit local planning directories
+.specify/
+specs/
+
+
+
